@@ -11,12 +11,14 @@ export function RentReceiptForm({
   today,
   amount,
   iptuAmount,
+  condoAmount,
 }: {
   context: Parameters<typeof receiveOwnerRent>[0];
   tenant: string;
   today: string;
   amount: string;
   iptuAmount?: string;
+  condoAmount?: string;
 }) {
   const [state, action, pending] = useActionState(
     receiveOwnerRent.bind(null, context),
@@ -35,7 +37,7 @@ export function RentReceiptForm({
           {state.error}
         </p>
       )}
-      <div className="finance-grid">
+      <div className="grid grid-cols-1 gap-3 whitespace-normal">
         <Field
           label={
             iptuAmount === undefined
@@ -59,6 +61,26 @@ export function RentReceiptForm({
               inputMode="decimal"
               maxLength={24}
               defaultValue={state.fields?.iptu_cents ?? iptuAmount}
+            />
+          </Field>
+        )}
+        <Field label="Multa/Juros recebidos (R$)">
+          <Input
+            name="interest_cents"
+            inputMode="decimal"
+            maxLength={24}
+            required
+            defaultValue={state.fields?.interest_cents ?? "0,00"}
+          />
+        </Field>
+        {condoAmount !== undefined && (
+          <Field label="Condomínio recebido (R$)">
+            <Input
+              name="condo_cents"
+              inputMode="decimal"
+              maxLength={24}
+              required
+              defaultValue={state.fields?.condo_cents ?? condoAmount}
             />
           </Field>
         )}

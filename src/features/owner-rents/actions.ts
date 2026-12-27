@@ -1,5 +1,6 @@
 "use server";
 
+import { payoutValue } from "./payout-values";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -27,15 +28,19 @@ const boletoFields = receiptFields
   .extend({
     amount_cents: partAmount,
     iptu_cents: partAmount,
+    interest_cents: partAmount,
+    condo_cents: partAmount,
   })
   .refine(
-    (value) => value.amount_cents !== "0" || value.iptu_cents !== "0",
+    (value) =>
+      [
+        value.amount_cents,
+        value.iptu_cents,
+        value.interest_cents,
+        value.condo_cents,
+      ].some((amount) => amount !== "0"),
     "Informe um valor recebido maior que zero.",
   );
-const boletoResult = z.object({
-  rent_entry: z.uuid().nullable(),
-  iptu_entry: z.uuid().nullable(),
-});
 
 export async function receiveOwnerRent(
   context: {
@@ -51,11 +56,11 @@ export async function receiveOwnerRent(
   form: FormData,
 ): Promise<FinanceFormState> {
   const { supabase, membership } = await requirePermission("operate");
-  const schema = context.iptu ? boletoFields : receiptFields;
+  const schema = boletoFields;
   const fields = Object.fromEntries(
     Object.keys(schema.shape).map((key) => [
       key,
-      String(form.get(key) ?? "").slice(0, 80),
+      String(form.get(key) ?? (key.endsWith("_cents") ? "0" : "")).slice(0, 80),
     ]),
   );
   const failure = (error: string) => ({
@@ -66,27 +71,24 @@ export async function receiveOwnerRent(
   const parsed = schema.safeParse(fields);
   if (!parsed.success) return failure(parsed.error.issues[0].message);
 
-  const { data, error } = await supabase.rpc(
-    context.iptu ? "owner_rent_receive_boleto" : "owner_rent_receive",
-    {
-      p_org: membership.organization.id,
-      p_owner: context.owner,
-      p_lease: context.lease,
-      p_month: context.month + "-01",
-      p_key: context.request,
-      p_data: {
-        ...parsed.data,
-        version: context.version,
-        ...(context.iptu
-          ? {
-              iptu_version: context.iptu.version,
-              iptu_expected: context.iptu.expected,
-            }
-          : {}),
-      },
+  const { data, error } = await supabase.rpc("owner_rent_receive_statement", {
+    p_org: membership.organization.id,
+    p_owner: context.owner,
+    p_lease: context.lease,
+    p_month: context.month + "-01",
+    p_key: context.request,
+    p_data: {
+      ...parsed.data,
+      version: context.version,
+      ...(context.iptu
+        ? {
+            iptu_version: context.iptu.version,
+            iptu_expected: context.iptu.expected,
+          }
+        : {}),
     },
-  );
-  const result = context.iptu ? boletoResult : z.uuid();
+  });
+  const result = z.uuid();
   if (error || !result.safeParse(data).success) {
     return failure(
       error && ["22023", "GSI01", "GSI02", "P0002"].includes(error.code)
@@ -393,6 +395,7 @@ export async function registerOwnerMonthlyPayout(
     expensePage: number;
     request: string;
     subtotal: string;
+    agreementBalance: string;
     iptu: string;
   },
   previous: FinanceFormState,
@@ -400,6 +403,7 @@ export async function registerOwnerMonthlyPayout(
 ): Promise<FinanceFormState> {
   const { supabase, membership } = await requirePermission("operate");
   const fields = {
+    agreement: String(form.get("agreement") ?? "0").slice(0, 40),
     paid_on: String(form.get("paid_on") ?? "").slice(0, 10),
     amount: String(form.get("amount") ?? "").slice(0, 40),
   };
@@ -408,8 +412,16 @@ export async function registerOwnerMonthlyPayout(
     fields,
     attempts: (previous.attempts ?? 0) + 1,
   });
-  const amount = parseCurrency(fields.amount);
-  if (!amount || !z.iso.date().safeParse(fields.paid_on).success)
+  const amount = payoutValue(fields.amount);
+  const agreement = payoutValue(fields.agreement);
+  if (agreement !== null && agreement > BigInt(context.agreementBalance))
+    return fail("O valor dos acordos excede o saldo disponível.");
+  if (
+    amount === null ||
+    agreement === null ||
+    amount + agreement <= 0n ||
+    !z.iso.date().safeParse(fields.paid_on).success
+  )
     return fail("Informe a data e o valor efetivamente repassado.");
   const { data, error } = await supabase.rpc("owner_monthly_payout_register", {
     p_org: membership.organization.id,
@@ -418,7 +430,9 @@ export async function registerOwnerMonthlyPayout(
     p_key: context.request,
     p_data: {
       paid_on: fields.paid_on,
-      amount_cents: amount,
+      amount_cents: amount.toString(),
+      agreement_cents: agreement.toString(),
+      agreement_balance: context.agreementBalance,
       subtotal: context.subtotal,
       iptu: context.iptu,
     },
@@ -430,6 +444,7 @@ export async function registerOwnerMonthlyPayout(
         : "Não foi possível registrar o repasse. Tente novamente.",
     );
   }
+  revalidatePath("/financeiro/acordos");
   const path = "/financeiro/alugueis/" + context.owner;
   revalidatePath(path);
   revalidatePath("/financeiro/alugueis");
@@ -444,6 +459,71 @@ export async function registerOwnerMonthlyPayout(
         pagina: String(context.page),
         despesas: String(context.expensePage),
         repasse: "1",
+      }),
+  );
+}
+
+export async function writeOwnerDiscount(
+  context: {
+    owner: string;
+    month: string;
+    page: number;
+    expensePage: number;
+    request: string;
+    id?: string;
+    version?: number;
+    remove?: boolean;
+  },
+  previous: FinanceFormState,
+  form: FormData,
+): Promise<FinanceFormState> {
+  const { supabase, membership } = await requirePermission("operate");
+  const fields = {
+    description: String(form.get("description") ?? "")
+      .trim()
+      .slice(0, 201),
+    amount: String(form.get("amount") ?? "").slice(0, 26),
+  };
+  const amount = parseCurrency(fields.amount);
+  const fail = (error: string) => ({
+    error,
+    fields,
+    attempts: (previous.attempts ?? 0) + 1,
+  });
+  if (
+    !context.remove &&
+    (!fields.description || fields.description.length > 200 || !amount)
+  )
+    return fail("Informe a descrição e o valor do adiantamento.");
+  const { error } = await supabase.rpc("owner_monthly_discount_write", {
+    p_org: membership.organization.id,
+    p_owner: context.owner,
+    p_month: context.month + "-01",
+    p_key: context.request,
+    p_data: {
+      id: context.id,
+      version: context.version ?? 0,
+      remove: context.remove ?? false,
+      description: fields.description,
+      amount_cents: amount ?? null,
+    },
+  });
+  if (error)
+    return fail(
+      ["22023", "P0002", "GSI01", "GSI02"].includes(error.code ?? "")
+        ? error.message.replace(/\bdesconto\b/gi, "adiantamento")
+        : "Não foi possível salvar o adiantamento.",
+    );
+  const path = "/financeiro/alugueis/" + context.owner;
+  revalidatePath(path);
+  revalidatePath("/financeiro/repasses");
+  redirect(
+    path +
+      "?" +
+      new URLSearchParams({
+        mes: context.month,
+        pagina: String(context.page),
+        despesas: String(context.expensePage),
       }),
   );
 }

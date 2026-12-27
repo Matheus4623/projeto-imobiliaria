@@ -1,21 +1,25 @@
+"use client";
 import {
   Activity,
   ArrowDownLeft,
-  ArrowDownRight,
   ArrowUpRight,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  CircleHelp,
+  Eye,
+  EyeOff,
   Landmark,
+  ArrowRight,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import type { CSSProperties } from "react";
-import { buttonVariants } from "@/components/ui/button";
+import { useState, type CSSProperties } from "react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { CashSummary } from "./data";
-import { dateLabel, money, monthLabel, shiftMonth, shortMonth } from "./period";
+import { CalendarInput } from "@/components/ui/calendar-input";
+import { resultLabels, summaryPath } from "@/features/summary/model";
+import type { MonthlyResult } from "./data";
+import { money, monthLabel, shiftMonth, shortMonth } from "./period";
 
 export function MonthSelector({ month }: { month: string }) {
   const previous = shiftMonth(month, -1);
@@ -40,7 +44,7 @@ export function MonthSelector({ month }: { month: string }) {
         <label htmlFor="mes" className="sr-only">
           Mês e ano
         </label>
-        <input
+        <CalendarInput
           id="mes"
           name="mes"
           type="month"
@@ -78,12 +82,14 @@ export function MonthSelector({ month }: { month: string }) {
 function Metric({
   title,
   amount,
+  visible,
   note,
   icon: Icon,
   tone,
 }: {
   title: string;
-  amount?: bigint;
+  amount: bigint;
+  visible: boolean;
   note: string;
   icon: LucideIcon;
   tone: string;
@@ -97,10 +103,10 @@ function Metric({
         </span>
       </div>
       <p className="metric-amount">
-        {amount === undefined ? (
-          <span aria-label="Indisponível">—</span>
-        ) : (
+        {visible ? (
           money(amount)
+        ) : (
+          <span aria-label="Valor oculto">R$ ••••••</span>
         )}
       </p>
       <p className="metric-note">{note}</p>
@@ -108,209 +114,193 @@ function Metric({
   );
 }
 
-function CashChart({ series }: Pick<CashSummary, "series">) {
-  const peak = series.reduce(
-    (max, point) =>
-      [point.inflow, point.outflow].reduce((a, b) => (a > b ? a : b), max),
-    0n,
-  );
-  function height(amount: bigint) {
-    return (peak === 0n ? 0 : Number((amount * 10000n) / peak) / 100) + "%";
-  }
-
+function ResultsChart({
+  results,
+  visible,
+}: {
+  results: MonthlyResult[];
+  visible: boolean;
+}) {
+  const amounts = results.flatMap(({ net, agency }) => [net, agency]);
+  const high = amounts.reduce((a, b) => (a > b ? a : b), 0n);
+  const low = amounts.reduce((a, b) => (a < b ? a : b), 0n);
+  const range = high - low || 1n;
+  const percent = (value: bigint) =>
+    Number((value * 10000n) / range) / 100 + "%";
+  const zero = percent(-low);
   return (
-    <section className="surface chart-card" aria-label="Evolução do caixa">
-      <div className="section-heading">
+    <section
+      className="surface chart-card"
+      aria-label="Histórico dos resultados"
+    >
+      <div className="section-heading flex-wrap items-center">
         <div>
-          <h2>Evolução do caixa</h2>
-          <p>Entradas e saídas nos seis meses até o período selecionado.</p>
+          <h2>Resultado por mês</h2>
+          <p>
+            {monthLabel(results[0].month)} a {monthLabel(results.at(-1)!.month)}
+          </p>
         </div>
-        <span className="section-icon">
-          <Activity size={18} aria-hidden="true" />
-        </span>
-      </div>
-      <div className="chart-legend">
-        <span>
-          <i />
-          Entradas
-        </span>
-        <span>
-          <i />
-          Saídas
-        </span>
-      </div>
-      <div className="chart-frame">
-        <div className="chart-grid" aria-hidden="true" />
-        {peak === 0n && (
-          <p className="chart-empty">Sem movimentações nesse intervalo</p>
-        )}
-        {series.map(({ month, inflow, outflow }) => (
-          <div className="chart-column" key={month}>
-            <div
-              className="chart-column-bars"
-              tabIndex={peak > 0n ? 0 : undefined}
-              aria-label={
-                monthLabel(month) +
-                ", entradas " +
-                money(inflow) +
-                ", saídas " +
-                money(outflow)
-              }
-              style={
-                {
-                  "--inflow-height": height(inflow),
-                  "--outflow-height": height(outflow),
-                } as CSSProperties
-              }
-            >
-              <span className="chart-bar chart-inflow" aria-hidden="true" />
-              <span className="chart-bar chart-outflow" aria-hidden="true" />
-              {peak > 0n && (
-                <span className="chart-tooltip" aria-hidden="true">
-                  <strong>{monthLabel(month)}</strong>
-                  <span>Entradas {money(inflow)}</span>
-                  <span>Saídas {money(outflow)}</span>
-                </span>
-              )}
-            </div>
-            <span className="chart-month">{shortMonth(month)}</span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function RecentMovements({ recent }: Pick<CashSummary, "recent">) {
-  return (
-    <section className="surface recent-card" aria-label="Últimas movimentações">
-      <div className="section-heading">
-        <div>
-          <h2>Últimas movimentações</h2>
-          <p>Registros confirmados no período.</p>
-        </div>
-        <span className="section-icon">
-          <ArrowDownRight size={18} aria-hidden="true" />
-        </span>
-      </div>
-      {recent.length === 0 ? (
-        <div className="dashboard-empty">
-          <span className="empty-icon">
-            <Landmark size={24} aria-hidden="true" />
+        <div className="chart-legend">
+          <span>
+            <i />
+            {resultLabels[2]}
           </span>
-          <strong>Nenhuma movimentação</strong>
-          <p>As próximas entradas e saídas confirmadas aparecem aqui.</p>
+          <span>
+            <i />
+            {resultLabels[3]}
+          </span>
+        </div>
+      </div>
+      {!visible ? (
+        <div className="dashboard-hidden-panel">
+          <EyeOff size={24} aria-hidden="true" />
+          <span>Resultados ocultos</span>
         </div>
       ) : (
-        <ul className="recent-list">
-          {recent.map((movement) => {
-            const inflow = movement.direction === "inflow";
-            const Icon = inflow ? ArrowDownLeft : ArrowUpRight;
-            return (
-              <li key={movement.id}>
-                <span
-                  className={cn(
-                    "metric-icon",
-                    inflow ? "tone-inflow" : "tone-outflow",
-                  )}
-                >
-                  <Icon size={17} aria-hidden="true" />
-                </span>
-                <span className="movement-description">
-                  <strong>{movement.description}</strong>
-                  <small>{dateLabel(movement.occurred_on)}</small>
-                </span>
-                <strong
-                  className={inflow ? "movement-inflow" : "movement-outflow"}
-                >
-                  {money(inflow ? movement.amount : -movement.amount)}
-                </strong>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          {high === low && (
+            <p className="text-sm text-muted-foreground mt-4">
+              Resultados zerados no período.
+            </p>
+          )}
+          <div
+            className="result-history"
+            style={{
+              gridTemplateColumns:
+                "repeat(" + results.length + ", minmax(0, 1fr))",
+            }}
+          >
+            {results.map(({ month, net, agency }) => (
+              <Link
+                key={month}
+                className="result-month"
+                href={summaryPath + "?mes=" + month}
+                aria-label={
+                  "Resumo de " +
+                  monthLabel(month) +
+                  ", " +
+                  resultLabels[2] +
+                  " " +
+                  money(net) +
+                  ", " +
+                  resultLabels[3] +
+                  " " +
+                  money(agency)
+                }
+              >
+                <div className="result-plot" aria-hidden="true">
+                  <span
+                    className="result-baseline"
+                    style={{ "--zero": zero } as CSSProperties}
+                  />
+                  {[net, agency].map((amount, index) => (
+                    <span
+                      className={cn("result-bar", amount < 0n && "loss")}
+                      key={index}
+                      style={
+                        {
+                          "--start": amount < 0n ? percent(amount - low) : zero,
+                          "--size": percent(amount < 0n ? -amount : amount),
+                        } as CSSProperties
+                      }
+                    />
+                  ))}
+                </div>
+                <time dateTime={month}>
+                  {shortMonth(month)} {month.slice(0, 4)}
+                </time>
+                <div className="result-figures">
+                  <span>{money(net)}</span>
+                  <span>{money(agency)}</span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
       )}
     </section>
   );
 }
-
 export function Dashboard({
   month,
-  summary,
-  canWrite,
+  results,
 }: {
   month: string;
-  summary: CashSummary;
-  canWrite: boolean;
+  results: MonthlyResult[];
 }) {
-  const selected = summary.series.at(-1)!;
+  const selected = results.at(-1)!;
+  const [visible, setVisible] = useState(false);
+  const visibilityLabel = visible
+    ? "Ocultar dados financeiros"
+    : "Mostrar dados financeiros";
   return (
     <>
       <div className="page-heading">
         <div>
           <h1>Visão geral financeira</h1>
-          <p>Acompanhe as movimentações de {monthLabel(month)}.</p>
+          <p>Resultado do mês · {monthLabel(month)}</p>
         </div>
-        <MonthSelector month={month} />
+        <div className="dashboard-heading-actions">
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={visibilityLabel}
+            title={visibilityLabel}
+            onClick={() => setVisible((current) => !current)}
+          >
+            {visible ? (
+              <EyeOff aria-hidden="true" />
+            ) : (
+              <Eye aria-hidden="true" />
+            )}
+          </Button>
+          <MonthSelector month={month} />
+        </div>
       </div>
+
       <div className="dashboard-metrics">
         <Metric
-          title="Entradas brutas"
-          amount={selected.inflow}
-          note="Recebimentos confirmados"
+          visible={visible}
+          title={resultLabels[0]}
+          amount={selected.received}
+          note="Recebimentos do mês"
           icon={ArrowDownLeft}
           tone="tone-inflow"
         />
         <Metric
-          title="Saídas brutas"
-          amount={selected.outflow}
-          note="Pagamentos confirmados"
+          visible={visible}
+          title={resultLabels[1]}
+          amount={selected.paid}
+          note="Pagamentos do mês"
           icon={ArrowUpRight}
           tone="tone-outflow"
         />
         <Metric
-          title="Resultado de caixa"
-          amount={selected.inflow - selected.outflow}
+          visible={visible}
+          title={resultLabels[2]}
+          amount={selected.net}
           note="Entradas menos saídas"
           icon={Activity}
           tone="tone-result"
         />
         <Metric
-          title="Saldo disponível"
-          note="Requer contas e obrigações"
+          visible={visible}
+          title={resultLabels[3]}
+          amount={selected.agency}
+          note="Sem as despesas de Vanilson"
           icon={Landmark}
-          tone="tone-neutral"
+          tone="tone-agency"
         />
       </div>
-      <div className="dashboard-panels">
-        <CashChart series={summary.series} />
-        <RecentMovements recent={summary.recent} />
-      </div>
-      <div className="dashboard-footnote">
-        <CircleHelp size={16} aria-hidden="true" />
-        <span>O caixa segue a data de confirmação de cada movimentação.</span>
-      </div>
-      {canWrite && (
-        <nav
-          className="finance-dashboard-actions"
-          aria-label="Atalhos financeiros"
+      <ResultsChart results={results} visible={visible} />
+      <div className="mt-4 flex justify-end">
+        <Link
+          className={buttonVariants({})}
+          href={summaryPath + "?mes=" + month}
         >
-          <Link
-            href={"/financeiro/entradas/novo?mes=" + month}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            <ArrowDownLeft aria-hidden="true" />
-            Nova entrada
-          </Link>
-          <Link
-            href={"/financeiro/saidas/novo?mes=" + month}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            <ArrowUpRight aria-hidden="true" />
-            Nova saída
-          </Link>
-        </nav>
-      )}
+          Ver resumo completo <ArrowRight aria-hidden="true" />
+        </Link>
+      </div>
     </>
   );
 }

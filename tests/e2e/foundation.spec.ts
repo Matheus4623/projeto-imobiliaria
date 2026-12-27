@@ -30,15 +30,45 @@ test("consulta o caixa por mês, alterna tema e sai da conta", async ({
   await page.goto("/login");
   await signIn(page);
   await expect(page).toHaveURL(/\/dashboard$/);
-  await page.goto("/dashboard?mes=2026-12");
+  await page.goto("/dashboard?mes=2023-12");
   await expect(
     page.getByRole("heading", { name: "Visão geral financeira" }),
   ).toBeVisible();
-  await expect(page.getByText(/R\$\s975,00/)).toBeVisible();
-  await expect(page.getByText("Recebimento de teste")).toBeVisible();
+  await expect(page.getByText(/R\$\s975,00/)).toHaveCount(0);
+  await expect(page.getByText("Recebimento de teste")).toHaveCount(0);
+  await expect(page.getByText("Resultados ocultos")).toBeVisible();
+  await page.getByRole("button", { name: "Mostrar dados financeiros" }).click();
+  const cards = page.getByRole("article");
+  await expect(cards).toHaveCount(4);
+  await expect(cards.nth(0)).toContainText(/R\$\s*1\.250,00/);
+  await expect(cards.nth(1)).toContainText(/R\$\s*275,00/);
+  await expect(cards.nth(2)).toContainText(/R\$\s*975,00/);
+  await expect(cards.nth(3)).toContainText(/R\$\s*975,00/);
+  const history = page.getByRole("region", {
+    name: "Histórico dos resultados",
+  });
+  await expect(history.getByRole("link")).toHaveCount(6);
+  await expect(history.getByRole("link").first()).toHaveAttribute(
+    "href",
+    "/financeiro/resumo?mes=2023-07",
+  );
+  await expect(history.getByRole("link").last()).toHaveAttribute(
+    "href",
+    "/financeiro/resumo?mes=2023-12",
+  );
+  await expect(history.getByRole("link").last()).toContainText(/975,00/);
+  await expect(
+    page.getByRole("link", { name: "Ver resumo completo" }),
+  ).toHaveAttribute("href", "/financeiro/resumo?mes=2023-12");
+  await page.getByRole("button", { name: "Ocultar dados financeiros" }).click();
+  await expect(page.getByText(/R\$\s975,00/)).toHaveCount(0);
   await page.getByRole("link", { name: "Mês anterior" }).click();
-  await expect(page).toHaveURL(/mes=2026-11/);
-  await expect(page.getByText("Nenhuma movimentação")).toBeVisible();
+  await expect(page).toHaveURL(/mes=2023-11/);
+  await expect(
+    page.getByRole("button", { name: "Mostrar dados financeiros" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Mostrar dados financeiros" }).click();
+  await expect(page.getByText("Resultados zerados no período.")).toBeVisible();
 
   await page
     .getByRole("button", { name: "Alternar tema claro ou escuro" })

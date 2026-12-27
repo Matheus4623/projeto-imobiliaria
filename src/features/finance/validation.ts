@@ -60,6 +60,15 @@ const optionName = z
   .max(90);
 
 export const financeActions = {
+  bank_fee_now: entryFields
+    .pick({ description: true, expected_cents: true })
+    .extend({ occurred_on: date }),
+  receive_now: entryFields
+    .omit({ due_on: true, reference_month: true })
+    .extend({ occurred_on: date }),
+  pay_now: entryFields
+    .omit({ due_on: true, reference_month: true })
+    .extend({ occurred_on: date }),
   create: entryFields.extend({ direction: z.enum(directions) }),
   edit: entryFields.extend({ id, version: z.coerce.number().int().positive() }),
   settle: z.object({
@@ -81,6 +90,15 @@ export const financeActions = {
     kind: z.enum(optionKinds),
     active: z.stringbool(),
   }),
+  payable_create: entryFields.extend({ direction: z.literal("outflow") }),
+  payable_edit: entryFields.extend({
+    id,
+    version: z.coerce.number().int().positive(),
+  }),
+  payable_settle: z.object({ id, amount_cents: amount, occurred_on: date }),
+  payable_reverse: z.object({ id, movement_id: id, occurred_on: date, reason }),
+  payable_cancel: z.object({ id, reason }),
+  recurring_settle: z.object({ id, amount_cents: amount, occurred_on: date }),
   recurring_save: z
     .object({
       id: id.optional(),
@@ -95,6 +113,7 @@ export const financeActions = {
       notes: entryFields.shape.notes,
       due_day: z.coerce.number().int().min(1).max(31),
       interval_months: z.coerce.number().int().min(1).max(24),
+      month: month.optional(),
       start_month: month,
       end_month: z
         .union([month, z.literal("")])
@@ -111,8 +130,12 @@ export const financeActions = {
     id,
     version: z.coerce.number().int().positive(),
     active: z.stringbool(),
+    month: month.optional(),
   }),
-  recurring_generate: z.object({ month }),
+  recurring_generate: z.object({
+    month,
+    group: z.enum(["gran-sul", "avulsas", "vanilson", "todas"]).optional(),
+  }),
 };
 export type FinanceActionName = keyof typeof financeActions;
 export type FinanceFormState = {

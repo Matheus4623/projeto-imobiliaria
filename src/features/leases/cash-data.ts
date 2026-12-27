@@ -32,6 +32,7 @@ const listing = z.object({
         owner_name: z.string(),
         tenant_name: z.string(),
         property_name: z.string(),
+        payment_method: z.string().default("Não informada"),
         reference_month: z.iso.date(),
         occurred_on: z.iso.date(),
         due_on: z.iso.date(),

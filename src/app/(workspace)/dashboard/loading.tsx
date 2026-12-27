@@ -8,10 +8,7 @@ export default function LoadingDashboard() {
           <div className="skeleton skeleton-metric" key={index} />
         ))}
       </div>
-      <div className="dashboard-panels">
-        <div className="skeleton skeleton-panel" />
-        <div className="skeleton skeleton-panel" />
-      </div>
+      <div className="skeleton skeleton-panel mt-4" />
     </div>
   );
 }

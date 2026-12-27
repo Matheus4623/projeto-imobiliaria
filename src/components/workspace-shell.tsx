@@ -4,8 +4,6 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  Banknote,
-  Building2,
   ChartNoAxesCombined,
   ChevronRight,
   Clock3,
@@ -19,7 +17,6 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
-  Repeat2,
   Settings,
   UserRound,
   Users,
@@ -42,23 +39,41 @@ const groups: {
 }[] = [
   {
     label: "Visão geral",
-    entries: [{ label: "Dashboard", icon: LayoutGrid, href: "/dashboard" }],
+    entries: [
+      { label: "Dashboard", icon: LayoutGrid, href: "/dashboard" },
+      { label: "Resumo", icon: FileBarChart2, href: "/financeiro/resumo" },
+    ],
   },
   {
-    label: "Financeiro",
+    label: "Entradas",
     entries: [
-      { label: "Aluguéis", icon: House, href: "/financeiro/alugueis" },
-      { label: "Entradas", icon: ArrowDownLeft, href: "/financeiro/entradas" },
-      { label: "Saídas", icon: ArrowUpRight, href: "/financeiro/saidas" },
       {
-        label: "Despesas fixas",
-        icon: Repeat2,
-        href: "/financeiro/despesas-fixas",
+        label: "Entradas gerais",
+        icon: ArrowDownLeft,
+        href: "/financeiro/entradas",
+      },
+      { label: "Aluguéis", icon: House, href: "/financeiro/alugueis" },
+      { label: "Acordos", icon: ClipboardList, href: "/financeiro/acordos" },
+      {
+        label: "Primeiro aluguel",
+        icon: House,
+        href: "/financeiro/primeiro-aluguel",
       },
       {
-        label: "Contas a receber",
-        icon: Banknote,
-        href: "/financeiro/contas-a-receber",
+        label: "Aluguéis antecipados",
+        icon: Clock3,
+        href: "/financeiro/alugueis-antecipados",
+      },
+      { label: "Boletos", icon: ClipboardList, href: "/financeiro/boletos" },
+    ],
+  },
+  {
+    label: "Saídas",
+    entries: [
+      {
+        label: "Saídas gerais",
+        icon: ArrowUpRight,
+        href: "/financeiro/saidas",
       },
       {
         label: "Contas a pagar",
@@ -66,16 +81,20 @@ const groups: {
         href: "/financeiro/contas-a-pagar",
       },
       {
-        label: "Aluguéis antecipados",
-        icon: Clock3,
-        href: "/financeiro/alugueis-antecipados",
+        label: "Taxas bancárias",
+        icon: WalletCards,
+        href: "/financeiro/taxas-bancarias",
+      },
+      {
+        label: "Guias jurídicas",
+        icon: FileCheck2,
+        href: "/financeiro/guias-juridicas",
       },
       { label: "Repasses", icon: ArrowLeftRight, href: "/financeiro/repasses" },
-      { label: "Corretagens e comissões", icon: Handshake },
       {
-        label: "Contas bancárias",
-        icon: Building2,
-        href: "/financeiro/contas-bancarias",
+        label: "Corretagens",
+        icon: Handshake,
+        href: "/financeiro/corretagens",
       },
     ],
   },

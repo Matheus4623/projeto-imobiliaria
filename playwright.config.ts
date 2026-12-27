@@ -29,6 +29,7 @@ export default defineConfig({
         GSI_NEXT_DIST_DIR: ".next-e2e",
         NEXT_PUBLIC_APP_URL: app,
         NEXT_PUBLIC_SUPABASE_URL: supabaseFixture,
+        SUPABASE_SECRET_KEY: "secret-fixture-only",
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "publishable-fixture-only",
       },
     },

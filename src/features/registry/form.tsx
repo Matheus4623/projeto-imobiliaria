@@ -5,9 +5,10 @@ import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FinanceSelect } from "@/features/finance/forms";
-import { createLeaseForecast, saveRegistry } from "./actions";
+import { createLeaseForecast, saveRegistry, saveRentalLink } from "./actions";
 import {
   propertyHasIptu,
+  openRentalEnd,
   registryAreas,
   registryFields,
   registryStatus,
@@ -16,6 +17,7 @@ import {
   type RegistryDetail,
   type RegistryKind,
   type RegistryOption,
+  type RentalContextRow,
 } from "./model";
 
 function decimal(value: string | number | null | undefined) {
@@ -108,10 +110,14 @@ export function RegistryForm({
   area,
   entry,
   options,
+  today,
+  preferredOwner,
 }: {
   area: RegistryArea;
+  preferredOwner?: string;
   entry?: RegistryDetail;
   options: RegistryOption[];
+  today: string;
 }) {
   const { kind } = registryAreas[area];
   const [state, action] = useActionState(
@@ -122,6 +128,25 @@ export function RegistryForm({
     state.values?.[key] ?? fallback ?? "";
   const [hasIptu, setHasIptu] = useState(propertyHasIptu(entry?.details));
   const party = kind !== "property" && kind !== "lease";
+  const simple = kind === "owner" || kind === "tenant" || kind === "property";
+  const primary =
+    kind === "property" ? ["address", "number"] : ["whatsapp", "email"];
+  const renderFields = (keys: (typeof registryFields)[RegistryKind]) =>
+    keys.map((item) => (
+      <Field key={item.key} label={item.label}>
+        <Input
+          name={item.key}
+          type={item.type ?? "text"}
+          maxLength={item.size ?? 160}
+          defaultValue={read(
+            item.key,
+            item.money
+              ? decimal(entry?.details[item.key])
+              : entry?.details[item.key],
+          )}
+        />
+      </Field>
+    ));
 
   function relation(
     key: string,
@@ -133,7 +158,9 @@ export function RegistryForm({
     const original = entry?.related.find((item) => item.id === id);
     const available = locked
       ? []
-      : options.filter((item) => item.kind === relationKind && item.id !== id);
+      : options.filter(
+          (item) => item.kind === relationKind && item.id !== original?.id,
+        );
     return (
       <Field label={label}>
         <FinanceSelect name={key} required defaultValue={read(key, id)}>
@@ -156,26 +183,35 @@ export function RegistryForm({
         <Field label={party ? "Nome ou razão social" : "Código interno"}>
           <Input
             name="name"
-            required
+            required={kind !== "property" || Boolean(entry)}
             maxLength={160}
+            placeholder={
+              kind === "property" && !entry
+                ? "Opcional (usa o endereço)"
+                : undefined
+            }
             defaultValue={read("name", entry?.name)}
           />
         </Field>
-        <Field label="Situação">
-          <FinanceSelect
-            name="status"
-            defaultValue={read(
-              "status",
-              entry?.status ?? statusesByKind[kind][0],
-            )}
-          >
-            {statusesByKind[kind].map((status) => (
-              <option key={status} value={status}>
-                {registryStatus[status]}
-              </option>
-            ))}
-          </FinanceSelect>
-        </Field>
+        {!simple || entry ? (
+          <Field label="Situação">
+            <FinanceSelect
+              name="status"
+              defaultValue={read(
+                "status",
+                entry?.status ?? statusesByKind[kind][0],
+              )}
+            >
+              {statusesByKind[kind].map((status) => (
+                <option key={status} value={status}>
+                  {registryStatus[status]}
+                </option>
+              ))}
+            </FinanceSelect>
+          </Field>
+        ) : (
+          <input type="hidden" name="status" value={statusesByKind[kind][0]} />
+        )}
         {party && (
           <Field label="CPF ou CNPJ">
             <Input
@@ -186,8 +222,17 @@ export function RegistryForm({
             />
           </Field>
         )}
+        {simple &&
+          renderFields(
+            registryFields[kind].filter((item) => primary.includes(item.key)),
+          )}
         {kind === "property" &&
-          relation("owner_id", "Proprietário", "owner", entry?.owner_id)}
+          relation(
+            "owner_id",
+            "Proprietário",
+            "owner",
+            entry?.owner_id ?? preferredOwner,
+          )}
         {kind === "lease" && (
           <>
             {relation(
@@ -244,7 +289,7 @@ export function RegistryForm({
             />
           </Field>
         )}
-        {kind !== "tenant" && (
+        {kind !== "tenant" && kind !== "owner" && (
           <Field
             label={
               kind === "partner"
@@ -263,6 +308,30 @@ export function RegistryForm({
         )}
         {kind === "property" && (
           <>
+            <Field label="Condomínio (R$)">
+              <Input
+                name="condo_cents"
+                inputMode="decimal"
+                maxLength={26}
+                defaultValue={read(
+                  "condo_cents",
+                  decimal(entry?.details.condo_cents),
+                )}
+              />
+            </Field>
+            <Field label="Quem paga a guia do condomínio?">
+              <FinanceSelect
+                name="condo_destination"
+                defaultValue={read(
+                  "condo_destination",
+                  entry?.details.condo_destination,
+                )}
+              >
+                <option value="">Sem condomínio / selecione</option>
+                <option value="owner">Proprietário</option>
+                <option value="agency">Imobiliária</option>
+              </FinanceSelect>
+            </Field>
             <Field label="Tem IPTU?">
               <FinanceSelect
                 name="has_iptu"
@@ -305,34 +374,236 @@ export function RegistryForm({
             )}
           </>
         )}
-        {registryFields[kind].map((item) => (
-          <Field key={item.key} label={item.label}>
-            <Input
-              name={item.key}
-              type={item.type ?? "text"}
-              maxLength={item.size ?? 160}
-              inputMode={item.money ? "decimal" : undefined}
-              defaultValue={read(
-                item.key,
-                item.money
-                  ? decimal(entry?.details[item.key])
-                  : entry?.details[item.key],
-              )}
-            />
-          </Field>
-        ))}
+        {!simple &&
+          renderFields(
+            registryFields[kind].filter((item) => item.key !== "condo_cents"),
+          )}
       </div>
-      <Field label="Observações">
-        <textarea
-          className="finance-textarea"
-          rows={3}
-          name="notes"
-          maxLength={2000}
-          defaultValue={read("notes", entry?.details.notes)}
+      {simple && !entry && (kind === "property" || kind === "tenant") && (
+        <RentalFields
+          kind={kind}
+          options={options}
+          today={today}
+          read={read}
+          optional
+          usePropertyRent={kind === "property"}
         />
-      </Field>
+      )}
+      {simple ? (
+        <details className="rounded-lg border border-border p-4">
+          <summary className="cursor-pointer font-semibold text-sm">
+            Dados complementares
+          </summary>
+          <div className="finance-grid mt-4">
+            {renderFields(
+              registryFields[kind].filter(
+                (item) =>
+                  !primary.includes(item.key) && item.key !== "condo_cents",
+              ),
+            )}
+            {kind === "owner" && (
+              <Field label="Taxa administrativa (%)">
+                <Input
+                  name="fee"
+                  inputMode="decimal"
+                  maxLength={6}
+                  defaultValue={read("fee", decimal(entry?.fee_bps))}
+                />
+              </Field>
+            )}
+          </div>
+          <div className="mt-3">
+            <Field label="Observações">
+              <textarea
+                className="finance-textarea"
+                rows={3}
+                name="notes"
+                maxLength={2000}
+                defaultValue={read("notes", entry?.details.notes)}
+              />
+            </Field>
+          </div>
+        </details>
+      ) : (
+        <Field label="Observações">
+          <textarea
+            className="finance-textarea"
+            rows={3}
+            name="notes"
+            maxLength={2000}
+            defaultValue={read("notes", entry?.details.notes)}
+          />
+        </Field>
+      )}
       <div className="finance-form-actions">
         <SaveButton />
+      </div>
+    </form>
+  );
+}
+
+function RentalFields({
+  kind,
+  options,
+  today,
+  read,
+  optional = false,
+  usePropertyRent = false,
+  existing,
+}: {
+  kind: "property" | "tenant";
+  options: RegistryOption[];
+  today: string;
+  read: (key: string, fallback?: string | null) => string;
+  optional?: boolean;
+  usePropertyRent?: boolean;
+  existing?: RentalContextRow;
+}) {
+  const [other, setOther] = useState(read("rental_other"));
+  const counterpart = kind === "property" ? "tenant" : "property";
+  const label = kind === "property" ? "Inquilino" : "Imóvel";
+  const show = Boolean(existing || other);
+  return (
+    <div className="grid gap-3 rounded-lg border border-border p-4">
+      {optional && (
+        <div>
+          <h3 className="font-semibold">Vincular aluguel</h3>
+          <p className="text-sm text-muted-foreground">
+            Selecione {kind === "property" ? "o inquilino" : "o imóvel"} agora
+            ou faça o vínculo depois.
+          </p>
+        </div>
+      )}
+      <div className="finance-grid">
+        {existing ? (
+          <div className="grid gap-1">
+            <span className="text-sm font-medium">{label}</span>
+            <span>
+              {kind === "property" ? existing.tenant : existing.property}
+            </span>
+          </div>
+        ) : (
+          <Field label={label}>
+            <FinanceSelect
+              name="rental_other"
+              required={!optional}
+              value={other}
+              onChange={(event) => setOther(event.target.value)}
+            >
+              <option value="">
+                {optional ? "Vincular depois" : "Selecione"}
+              </option>
+              {options
+                .filter((item) => item.kind === counterpart)
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+            </FinanceSelect>
+          </Field>
+        )}
+        {show && (
+          <>
+            {!usePropertyRent && (
+              <Field label="Valor do aluguel (R$)">
+                <Input
+                  name="rental_rent"
+                  inputMode="decimal"
+                  placeholder="Usar valor do imóvel"
+                  defaultValue={read(
+                    "rental_rent",
+                    decimal(existing?.rent_cents),
+                  )}
+                />
+              </Field>
+            )}
+            <Field label="Início do aluguel">
+              <Input
+                name="rental_start"
+                type="date"
+                required
+                defaultValue={read(
+                  "rental_start",
+                  existing?.starts_on ?? today,
+                )}
+              />
+            </Field>
+            <Field label="Dia de vencimento">
+              <Input
+                name="rental_due"
+                type="number"
+                min={1}
+                max={31}
+                required
+                defaultValue={read("rental_due", existing?.due_day?.toString())}
+              />
+            </Field>
+            <Field label="Fim do aluguel (opcional)">
+              <Input
+                name="rental_end"
+                type="date"
+                defaultValue={read(
+                  "rental_end",
+                  existing?.ends_on === openRentalEnd ? "" : existing?.ends_on,
+                )}
+              />
+            </Field>
+          </>
+        )}
+      </div>
+      {show && (
+        <p className="text-xs text-muted-foreground">
+          O proprietário é definido pelo imóvel. Sem data final, o aluguel
+          permanece vigente até que seja informado o encerramento.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function RentalLinkForm({
+  kind,
+  id,
+  options,
+  today,
+  existing,
+  version,
+}: {
+  kind: "property" | "tenant";
+  id: string;
+  options: RegistryOption[];
+  today: string;
+  existing?: RentalContextRow;
+  version?: number;
+}) {
+  const [state, action] = useActionState(
+    saveRentalLink.bind(null, {
+      kind,
+      id,
+      leaseId: existing?.lease_id ?? undefined,
+      version,
+    }),
+    {},
+  );
+  const read = (key: string, fallback?: string | null) =>
+    state.values?.[key] ?? fallback ?? "";
+  return (
+    <form action={action} className="grid gap-3" key={state.attempts ?? 0}>
+      {state.error && (
+        <p role="alert" className="text-sm text-red-400">
+          {state.error}
+        </p>
+      )}
+      <RentalFields
+        kind={kind}
+        options={options}
+        today={today}
+        read={read}
+        existing={existing}
+      />
+      <div className="finance-form-actions">
+        <SaveButton label={existing ? "Salvar aluguel" : "Vincular aluguel"} />
       </div>
     </form>
   );

@@ -49,7 +49,9 @@
     ".next-preview/rent-expense-history/types/**/*.ts",
     ".next-preview/rent-expense-history/dev/types/**/*.ts",
     ".next-preview/rent-expense-editor/types/**/*.ts",
-    ".next-preview/rent-expense-editor/dev/types/**/*.ts"
+    ".next-preview/rent-expense-editor/dev/types/**/*.ts",
+    ".next-preview/active-app/types/**/*.ts",
+    ".next-preview/active-app/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

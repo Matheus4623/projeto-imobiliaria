@@ -33,7 +33,7 @@ export const financeModules = {
     title: "Entradas",
     direction: "inflow",
     openOnly: false,
-    subtitle: "Acompanhe recebimentos previstos e confirmados.",
+    subtitle: "Acompanhe os recebimentos registrados no caixa.",
   },
   saidas: {
     title: "Saídas",
@@ -51,7 +51,7 @@ export const financeModules = {
     title: "Contas a pagar",
     direction: "outflow",
     openOnly: true,
-    subtitle: "Consulte os pagamentos pendentes por vencimento.",
+    subtitle: "Acompanhe pagamentos pendentes do mês e vencidos anteriores.",
   },
 } as const;
 
@@ -98,7 +98,11 @@ export const todayInBrazil = (now = new Date()) =>
 
 export type FinanceSearch = Record<string, string | string[] | undefined>;
 
-export function financeFilters(query: FinanceSearch, openOnly: boolean) {
+export function financeFilters(
+  query: FinanceSearch,
+  openOnly: boolean,
+  direction?: Direction,
+) {
   const q = typeof query.q === "string" ? query.q.trim().slice(0, 100) : "";
   const page =
     typeof query.pagina === "string" && /^\d{1,5}$/.test(query.pagina)
@@ -106,17 +110,41 @@ export function financeFilters(query: FinanceSearch, openOnly: boolean) {
       : 1;
   const status = z.enum(statuses).safeParse(query.status);
   const category = z.uuid().safeParse(query.categoria);
+  const payoutOrigin =
+    direction === "outflow" && !openOnly
+      ? query.categoria === "repasse-atual"
+        ? "atual"
+        : query.categoria === "repasse-anterior"
+          ? "anterior"
+          : ""
+      : "";
   const recurring = z.uuid().safeParse(query.recorrencia);
-  const allPeriods =
-    query.periodo === "todos" || (openOnly && query.periodo !== "mes");
+  const payables = openOnly && direction === "outflow";
+  const period =
+    query.periodo === "todos" || query.periodo === "mes"
+      ? query.periodo
+      : payables
+        ? "mes-e-vencidos"
+        : openOnly
+          ? "todos"
+          : "mes";
+  const allPeriods = period === "todos";
   return {
     q,
     page,
-    status: status.data ?? "",
+    status:
+      status.data ??
+      (direction === "outflow" && !openOnly ? "not_cancelled" : ""),
     category: category.data ?? "",
+    payoutOrigin,
+    broker:
+      direction === "outflow" && !openOnly
+        ? (z.uuid().safeParse(query.corretor).data ?? "")
+        : "",
     recurring: recurring.data ?? "",
     month: resolveMonth(query.mes),
     allPeriods,
+    period,
   };
 }
 
@@ -151,6 +179,46 @@ export const financeListSchema = z.object({
   }),
   rows: z.array(rowSchema).max(15),
 });
+
+export const payablesListSchema = financeListSchema.extend({
+  rows: z
+    .array(rowSchema.extend({ recurring_id: z.uuid().nullable() }))
+    .max(15),
+});
+
+export const payableGroups = {
+  "gran-sul": "Despesas fixas Gran Sul",
+  avulsas: "Despesas avulsas",
+  vanilson: "Despesas Vanilson",
+} as const;
+export type PayableGroup = keyof typeof payableGroups;
+export function payableGroupForCategory(name?: string) {
+  return (
+    (Object.keys(payableGroups) as PayableGroup[]).find(
+      (group) =>
+        payableGroups[group].toLocaleLowerCase("pt-BR") ===
+        name?.toLocaleLowerCase("pt-BR"),
+    ) ?? "todas"
+  );
+}
+
+export function payableFilters(query: FinanceSearch) {
+  const base = financeFilters(query, true, "outflow");
+  const status =
+    z.enum(["open", "not_cancelled", ...statuses]).safeParse(query.status)
+      .data ?? "not_cancelled";
+  const kind: PayableGroup | "" =
+    query.tipo === "todas"
+      ? ""
+      : query.tipo === "avulsa"
+        ? "avulsas"
+        : query.tipo === "fixa"
+          ? "gran-sul"
+          : (z.enum(["gran-sul", "avulsas", "vanilson"]).safeParse(query.tipo)
+              .data ?? "gran-sul");
+  return { ...base, status, kind };
+}
+export type PayableFilters = ReturnType<typeof payableFilters>;
 
 export const financeDetailSchema = z.object({
   entry: rowSchema.extend({
@@ -201,6 +269,18 @@ export const financeRecurringSchema = z.object({
 
 export type FinanceRecurring = z.infer<typeof financeRecurringSchema>;
 
+export const financeRecurringMonthSchema = rowSchema
+  .pick({
+    id: true,
+    description: true,
+    due_on: true,
+    expected: true,
+    settled: true,
+    status: true,
+  })
+  .extend({ recurring_id: z.uuid() });
+export type FinanceRecurringMonth = z.infer<typeof financeRecurringMonthSchema>;
+
 export function intervalLabel(interval: number) {
   if (interval === 1) return "Mensal";
   if (interval === 12) return "Anual";
@@ -213,6 +293,13 @@ export function currencyField(cents: bigint) {
   );
 }
 
+export function isManualIncomeCategory(option: FinanceOption) {
+  return (
+    option.kind === "income_category" &&
+    ["entradas avulsas"].includes(option.name.toLocaleLowerCase("pt-BR"))
+  );
+}
+
 export function isLinkedRentCategory(option: FinanceOption) {
   return (
     option.kind === "income_category" &&
@@ -221,3 +308,27 @@ export function isLinkedRentCategory(option: FinanceOption) {
     )
   );
 }
+
+export function isAgreementCategory(option: FinanceOption) {
+  return (
+    option.kind === "income_category" &&
+    option.name.toLocaleLowerCase("pt-BR") === "acordos"
+  );
+}
+
+export function isFirstRentCategory(option: FinanceOption) {
+  return (
+    option.kind === "income_category" &&
+    option.name.toLocaleLowerCase("pt-BR") === "primeiro aluguel"
+  );
+}
+
+export const payableAlertSchema = z.object({
+  id: z.uuid(),
+  description: z.string(),
+  counterparty: z.string().nullable(),
+  due_on: z.iso.date(),
+  balance: z.string().regex(/^\d+$/),
+  status: z.enum(["overdue", "today"]),
+});
+export type PayableAlert = z.infer<typeof payableAlertSchema>;

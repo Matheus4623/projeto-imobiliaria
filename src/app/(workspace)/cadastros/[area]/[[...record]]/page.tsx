@@ -13,10 +13,16 @@ import {
   readRegistry,
   readRegistryDetail,
   readRegistryOptions,
+  readRentalContext,
 } from "@/features/registry/data";
-import { LeaseForecastForm, RegistryForm } from "@/features/registry/form";
+import {
+  LeaseForecastForm,
+  RegistryForm,
+  RentalLinkForm,
+} from "@/features/registry/form";
 import {
   isRegistryArea,
+  openRentalEnd,
   propertyHasIptu,
   registryAreas,
   registryFields,
@@ -25,6 +31,8 @@ import {
   statusesByKind,
   type RegistryDetail,
   type RegistryRow,
+  type RegistryOption,
+  type RentalContextRow,
 } from "@/features/registry/model";
 
 type Props = {
@@ -34,6 +42,7 @@ type Props = {
     situacao?: string;
     pagina?: string;
     salvo?: string;
+    proprietario?: string;
   }>;
 };
 
@@ -50,7 +59,13 @@ function money(value: string) {
   );
 }
 
-function Rows({ rows }: { rows: RegistryRow[] }) {
+function Rows({
+  rows,
+  showDates = false,
+}: {
+  rows: RegistryRow[];
+  showDates?: boolean;
+}) {
   if (!rows.length)
     return <p className="muted-text">Nenhum cadastro encontrado.</p>;
   return (
@@ -60,7 +75,7 @@ function Rows({ rows }: { rows: RegistryRow[] }) {
           <tr>
             <th scope="col">Nome ou código</th>
             <th scope="col">Situação</th>
-            <th scope="col">Vigência</th>
+            {showDates && <th scope="col">Vigência</th>}
           </tr>
         </thead>
         <tbody>
@@ -75,13 +90,17 @@ function Rows({ rows }: { rows: RegistryRow[] }) {
                 </Link>
               </td>
               <td>{registryStatus[item.status]}</td>
-              <td>
-                {item.starts_on && item.ends_on
-                  ? displayDate(item.starts_on) +
-                    " a " +
-                    displayDate(item.ends_on)
-                  : "—"}
-              </td>
+              {showDates && (
+                <td>
+                  {item.starts_on && item.ends_on
+                    ? displayDate(item.starts_on) +
+                      " a " +
+                      (item.ends_on === openRentalEnd
+                        ? "Sem data final"
+                        : displayDate(item.ends_on))
+                    : "—"}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -238,7 +257,7 @@ export default async function RegistryPage({ params, searchParams }: Props) {
             Filtrar
           </button>
         </form>
-        <Rows rows={rows} />
+        <Rows rows={rows} showDates={kind === "lease"} />
         <nav
           aria-label="Páginas dos cadastros"
           className="flex flex-wrap items-center gap-3 text-sm"
@@ -273,7 +292,8 @@ export default async function RegistryPage({ params, searchParams }: Props) {
   const entry = id === "novo" ? null : await readRegistryDetail(kind, id);
   if (!entry && id !== "novo") notFound();
   const options =
-    editing && (kind === "property" || kind === "lease")
+    canEdit &&
+    (kind === "property" || kind === "tenant" || (editing && kind === "lease"))
       ? await readRegistryOptions()
       : [];
   const categories =
@@ -283,6 +303,12 @@ export default async function RegistryPage({ params, searchParams }: Props) {
         )
       : [];
   const today = todayInBrazil();
+  const rentals =
+    !editing &&
+    entry &&
+    (kind === "owner" || kind === "tenant" || kind === "property")
+      ? await readRentalContext(kind, entry.id)
+      : [];
 
   return (
     <section className="grid max-w-5xl gap-5">
@@ -312,6 +338,8 @@ export default async function RegistryPage({ params, searchParams }: Props) {
             area={area}
             entry={entry ?? undefined}
             options={options}
+            today={today}
+            preferredOwner={query.proprietario}
           />
         </div>
       ) : (
@@ -337,11 +365,30 @@ export default async function RegistryPage({ params, searchParams }: Props) {
                 </Link>
               )}
             </div>
-            {(kind !== "partner" || entry.related.length > 0) && (
-              <section className="surface finance-section grid gap-4">
-                <h2 className="font-semibold">Vínculos e contratos</h2>
-                <Rows rows={entry.related} />
-              </section>
+            {(kind === "owner" || kind === "property" || kind === "tenant") && (
+              <RentalOverview
+                kind={kind}
+                entry={entry}
+                rows={rentals}
+                options={options}
+                today={today}
+                canEdit={canEdit}
+              />
+            )}
+            {kind === "lease" && (
+              <div className="flex flex-wrap gap-3 text-sm">
+                {entry.related
+                  .filter((item) => item.kind !== "lease")
+                  .map((item) => (
+                    <Link
+                      key={item.id}
+                      className="underline underline-offset-4"
+                      href={registryPath(item.kind) + "/" + item.id}
+                    >
+                      {item.name}
+                    </Link>
+                  ))}
+              </div>
             )}
             {kind === "lease" && (
               <section className="surface finance-section grid gap-4">
@@ -396,6 +443,206 @@ export default async function RegistryPage({ params, searchParams }: Props) {
             )}
           </>
         )
+      )}
+    </section>
+  );
+}
+
+function RentalOverview({
+  kind,
+  entry,
+  rows,
+  options,
+  today,
+  canEdit,
+}: {
+  kind: "owner" | "property" | "tenant";
+  entry: RegistryDetail;
+  rows: RentalContextRow[];
+  options: RegistryOption[];
+  today: string;
+  canEdit: boolean;
+}) {
+  const current = rows.filter(
+    (row) =>
+      row.lease_id &&
+      row.status === "active" &&
+      row.starts_on! <= today &&
+      row.ends_on! >= today,
+  );
+  const leases = rows.filter((row) => row.lease_id);
+  const propertyGroups = [
+    ...new Map(rows.map((row) => [row.property_id, row])).values(),
+  ];
+  return (
+    <section className="surface finance-section grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">
+          {kind === "owner"
+            ? "Imóveis do proprietário"
+            : kind === "tenant"
+              ? "Aluguéis do inquilino"
+              : "Inquilinos do imóvel"}
+        </h2>
+        {kind === "owner" && canEdit && (
+          <Link
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+            href={"/cadastros/imoveis/novo?proprietario=" + entry.id}
+          >
+            Cadastrar imóvel
+          </Link>
+        )}
+      </div>
+      {kind === "property" && entry.owner_id && (
+        <p className="text-sm">
+          Proprietário:{" "}
+          <Link
+            className="underline underline-offset-4 font-medium"
+            href={"/cadastros/proprietarios/" + entry.owner_id}
+          >
+            {entry.related.find((item) => item.id === entry.owner_id)?.name ??
+              "Ver proprietário"}
+          </Link>
+        </p>
+      )}
+      {kind === "owner" ? (
+        propertyGroups.length ? (
+          <div className="finance-table-wrap">
+            <table className="finance-table">
+              <thead>
+                <tr>
+                  <th>Imóvel</th>
+                  <th>Inquilino atual</th>
+                </tr>
+              </thead>
+              <tbody>
+                {propertyGroups.map((property) => {
+                  const occupied = current.find(
+                    (row) => row.property_id === property.property_id,
+                  );
+                  return (
+                    <tr key={property.property_id}>
+                      <td>
+                        <Link
+                          className="underline underline-offset-4"
+                          href={"/cadastros/imoveis/" + property.property_id}
+                        >
+                          {property.address || property.property}
+                        </Link>
+                      </td>
+                      <td>{occupied?.tenant ?? "Sem inquilino"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Nenhum imóvel cadastrado.
+          </p>
+        )
+      ) : (
+        <>
+          {leases.length ? (
+            <div className="grid gap-2">
+              {leases.map((row) => {
+                const active = current.some(
+                  (item) => item.lease_id === row.lease_id,
+                );
+                return (
+                  <div
+                    key={row.lease_id}
+                    className="rounded-lg border border-border p-3 grid gap-2"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="grid gap-1">
+                        <Link
+                          className="font-semibold underline underline-offset-4"
+                          href={
+                            kind === "property"
+                              ? "/cadastros/inquilinos/" + row.tenant_id
+                              : "/cadastros/imoveis/" + row.property_id
+                          }
+                        >
+                          {kind === "property"
+                            ? row.tenant
+                            : row.address || row.property}
+                        </Link>
+                        {kind === "tenant" && (
+                          <Link
+                            className="text-sm text-muted-foreground underline underline-offset-4"
+                            href={"/cadastros/proprietarios/" + row.owner_id}
+                          >
+                            Proprietário: {row.owner}
+                          </Link>
+                        )}
+                        <span className="text-sm text-muted-foreground">
+                          {row.rent_cents ? money(row.rent_cents) : "—"} ·
+                          Vencimento dia {row.due_day} · Desde{" "}
+                          {displayDate(row.starts_on!)}
+                          {row.ends_on && row.ends_on !== openRentalEnd
+                            ? " até " + displayDate(row.ends_on)
+                            : ""}
+                        </span>
+                      </div>
+                      <span className="text-sm font-medium">
+                        {active
+                          ? "Aluguel ativo"
+                          : row.status === "cancelled"
+                            ? "Cancelado"
+                            : row.starts_on! > today && row.status === "active"
+                              ? "Agendado"
+                              : "Encerrado"}
+                      </span>
+                    </div>
+                    {canEdit && row.status === "active" && (
+                      <details>
+                        <summary className="cursor-pointer text-sm underline underline-offset-4">
+                          Editar aluguel
+                        </summary>
+                        <div className="mt-3">
+                          <RentalLinkForm
+                            kind={kind}
+                            id={entry.id}
+                            options={options}
+                            today={today}
+                            existing={row}
+                            version={row.version ?? undefined}
+                          />
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {kind === "tenant"
+                ? "Nenhum imóvel vinculado."
+                : "Nenhum inquilino vinculado."}
+            </p>
+          )}
+          {canEdit && (
+            <details
+              className="rounded-lg border border-border p-3"
+              open={leases.length === 0}
+            >
+              <summary className="cursor-pointer font-semibold text-sm">
+                {kind === "property" ? "Vincular inquilino" : "Vincular imóvel"}
+              </summary>
+              <div className="mt-3">
+                <RentalLinkForm
+                  kind={kind}
+                  id={entry.id}
+                  options={options}
+                  today={today}
+                />
+              </div>
+            </details>
+          )}
+        </>
       )}
     </section>
   );

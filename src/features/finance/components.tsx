@@ -14,15 +14,22 @@ import {
   Plus,
   ReceiptText,
   Search,
+  Users,
 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RentMonthPicker } from "@/features/owner-rents/rent-month-picker";
 import { dateLabel, money, monthLabel } from "@/features/dashboard/period";
 import { can } from "@/features/auth/permissions";
 import { requirePermission } from "@/features/auth/workspace";
-import { readFinanceList, readFinanceOptions } from "./data";
+import {
+  readFinanceList,
+  readFinanceOptions,
+  readFinanceBrokers,
+} from "./data";
+import { CategoryBrokerFilter } from "./category-broker-filter";
 import { Field, FinanceSelect, OptionForm, ToggleOptionForm } from "./forms";
 import {
   categoryKind,
@@ -131,17 +138,42 @@ function listHref(
   page: number,
 ) {
   const query = new URLSearchParams({
-    periodo: filters.allPeriods ? "todos" : "mes",
+    periodo: filters.period,
     mes: filters.month,
   });
   if (filters.q) query.set("q", filters.q);
   if (filters.status) query.set("status", filters.status);
-  if (filters.category) query.set("categoria", filters.category);
+  if (filters.payoutOrigin)
+    query.set("categoria", "repasse-" + filters.payoutOrigin);
+  else if (filters.category) query.set("categoria", filters.category);
+  if (filters.broker) query.set("corretor", filters.broker);
   if (filters.recurring) query.set("recorrencia", filters.recurring);
   if (page > 1) query.set("pagina", String(page));
   return path + "?" + query.toString();
 }
 
+const incomeFilterCategories = [
+  { name: "Aluguéis", label: "Aluguéis recebidos" },
+  { name: "Acordos", label: "Acordos recebidos" },
+  { name: "Primeiro aluguel", label: "Primeiros aluguéis recebidos" },
+  { name: "Entradas avulsas", label: "Entradas avulsas" },
+  {
+    name: "Taxas de boletos compensados",
+    label: "Taxa de boletos compensados",
+  },
+  { name: "Aluguéis antecipados", label: "Aluguéis antecipados" },
+];
+const expenseFilterCategories = [
+  { name: "Despesas fixas Gran Sul", label: "Despesas fixas Gran Sul" },
+  { name: "Despesas avulsas", label: "Despesas avulsas" },
+  { name: "Despesas Vanilson", label: "Despesas Vanilson" },
+  { name: "IPTU", label: "IPTU" },
+  { name: "Taxas bancárias", label: "Taxas bancárias" },
+  { name: "Guias jurídicas", label: "Guias jurídicas" },
+  { name: "Despesa do proprietário", label: "Despesas de proprietários" },
+  { name: "Repasses aos proprietários", label: "Repasses aos proprietários" },
+  { name: "Corretagens", label: "Corretagens" },
+];
 export async function FinanceList({
   slug,
   view,
@@ -151,15 +183,45 @@ export async function FinanceList({
   view: NonNullable<ReturnType<typeof financeModule>>;
   query: FinanceSearch;
 }) {
-  const filters = financeFilters(query, view.openOnly);
-  const [{ membership }, options, data] = await Promise.all([
+  const filters = financeFilters(query, view.openOnly, view.direction);
+  const [{ membership }, options, data, brokers] = await Promise.all([
     requirePermission("consult"),
     readFinanceOptions(),
     readFinanceList(view.direction, view.openOnly, filters),
+    view.direction === "outflow" && !view.openOnly
+      ? readFinanceBrokers(filters.month)
+      : Promise.resolve([]),
   ]);
-  const categories = options.filter(
+  const availableCategories = options.filter(
     (option) => option.kind === categoryKind(view.direction),
   );
+  const filterCategories =
+    view.direction === "inflow"
+      ? incomeFilterCategories
+      : expenseFilterCategories;
+  const categories = filterCategories.flatMap(({ name, label }) => {
+    const option = availableCategories.find((item) => item.name === name);
+    if (!option) return [];
+    if (
+      view.direction === "outflow" &&
+      !view.openOnly &&
+      name === "Repasses aos proprietários"
+    )
+      return [
+        { ...option, id: "repasse-atual", name: "Repasse mês atual" },
+        { ...option, id: "repasse-anterior", name: "Repasse mês anterior" },
+      ];
+    return [{ ...option, name: label }];
+  });
+  const selectedCategory = availableCategories.find(
+    (option) => option.id === filters.category,
+  );
+  if (
+    selectedCategory &&
+    !categories.some((option) => option.id === selectedCategory.id)
+  ) {
+    categories.push(selectedCategory);
+  }
   const path = "/financeiro/" + slug;
   const createPath =
     directionPath(view.direction) + "/novo?mes=" + filters.month;
@@ -265,43 +327,55 @@ export async function FinanceList({
             <FinanceSelect
               id="finance-period"
               name="periodo"
-              defaultValue={filters.allPeriods ? "todos" : "mes"}
+              defaultValue={filters.period}
             >
+              {view.openOnly && view.direction === "outflow" && (
+                <option value="mes-e-vencidos">
+                  Mês e vencidos anteriores
+                </option>
+              )}
               <option value="mes">Mês selecionado</option>
               <option value="todos">Todos os períodos</option>
             </FinanceSelect>
           </Field>
-          <Field label="Mês e ano" controlId="finance-month">
-            <Input
-              id="finance-month"
-              type="month"
-              name="mes"
-              min="2000-01"
-              max="2099-12"
-              defaultValue={filters.month}
-            />
-          </Field>
-          <Field label="Categoria" controlId="finance-category">
-            <FinanceSelect
-              id="finance-category"
-              name="categoria"
-              defaultValue={filters.category}
-            >
-              <option value="">Todas</option>
-              {categories.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </FinanceSelect>
-          </Field>
+          <RentMonthPicker key={filters.month} month={filters.month} />
+          <CategoryBrokerFilter
+            key={
+              (filters.payoutOrigin || filters.category) + ":" + filters.broker
+            }
+            categories={categories}
+            selected={
+              filters.payoutOrigin
+                ? "repasse-" + filters.payoutOrigin
+                : filters.category
+            }
+            brokerCategory={
+              view.direction === "outflow" && !view.openOnly
+                ? availableCategories.find(
+                    (option) => option.name === "Corretagens",
+                  )?.id
+                : undefined
+            }
+            brokers={brokers}
+            selectedBroker={filters.broker}
+          />
           <Field label="Situação" controlId="finance-status">
             <FinanceSelect
               id="finance-status"
               name="status"
               defaultValue={filters.status}
             >
-              <option value="">Todas</option>
+              <option
+                value={
+                  view.direction === "outflow" && !view.openOnly
+                    ? "not_cancelled"
+                    : ""
+                }
+              >
+                {view.direction === "outflow" && !view.openOnly
+                  ? "Não cancelados"
+                  : "Todas"}
+              </option>
               {statuses
                 .filter(
                   (status) =>
@@ -441,7 +515,12 @@ export async function FinanceList({
       <div className="dashboard-footnote">
         <CalendarDays size={16} aria-hidden="true" />
         <span>
-          {filters.allPeriods ? "Todos os períodos" : monthLabel(filters.month)}{" "}
+          {filters.allPeriods
+            ? "Todos os períodos"
+            : monthLabel(filters.month) +
+              (filters.period === "mes-e-vencidos"
+                ? " e vencidos anteriores"
+                : "")}{" "}
           ·{" "}
           {view.openOnly
             ? "Filtro pela data de vencimento."
@@ -559,6 +638,11 @@ export async function FinanceOptionsPage({
               : "Organize as categorias, centros de custo e formas de pagamento da imobiliária."}
           </p>
         </div>
+        {editable && !banksOnly && (
+          <Link href="/configuracoes/usuarios" className={buttonVariants()}>
+            <Users aria-hidden="true" /> Usuários
+          </Link>
+        )}
       </div>
       {saved && <Success>Cadastro atualizado.</Success>}
       {!editable && (

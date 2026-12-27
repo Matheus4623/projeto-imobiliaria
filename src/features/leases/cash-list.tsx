@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RentMonthPicker } from "@/features/owner-rents/rent-month-picker";
 import {
   dateLabel,
   money,
@@ -37,10 +38,11 @@ export async function LeaseCashList({
   const month = resolveMonth(query.mes);
   const all = query.periodo === "todos";
   const basis = advance && query.base !== "competencia" ? "cash" : "competence";
-  const stateOptions = advance ? ["confirmed", "reversed"] : statuses;
-  const status =
-    typeof query.situacao === "string" &&
-    stateOptions.some((state) => state === query.situacao)
+  const stateOptions = statuses;
+  const status = advance
+    ? "confirmed"
+    : typeof query.situacao === "string" &&
+        stateOptions.some((state) => state === query.situacao)
       ? query.situacao
       : "";
   const page =
@@ -57,7 +59,11 @@ export async function LeaseCashList({
   if (!result)
     return (
       <Section
-        title={advance ? "Aluguéis antecipados" : "Repasses a proprietários"}
+        title={
+          advance
+            ? "Aluguéis recebidos antecipadamente"
+            : "Repasses a proprietários"
+        }
       >
         <p>
           Esta instalação precisa da atualização do banco de dados para
@@ -79,7 +85,7 @@ export async function LeaseCashList({
     });
   const label = (value: string) =>
     value === "confirmed"
-      ? "Recebido"
+      ? "Pago"
       : value === "reversed"
         ? "Estornado"
         : statusLabels[value as keyof typeof statusLabels];
@@ -89,7 +95,9 @@ export async function LeaseCashList({
       <div className="page-heading">
         <div>
           <h1>
-            {advance ? "Aluguéis antecipados" : "Repasses a proprietários"}
+            {advance
+              ? "Aluguéis recebidos antecipadamente"
+              : "Repasses a proprietários"}
           </h1>
           <p>
             {advance
@@ -98,33 +106,26 @@ export async function LeaseCashList({
           </p>
         </div>
       </div>
-      <FinanceMetrics
-        cards={
-          advance
-            ? [
-                {
-                  label: "Antecipações recebidas vigentes",
-                  cents: result.total,
-                },
-              ]
-            : [
-                { label: "Repasse previsto", cents: result.expected },
-                { label: "Repasse pago", cents: result.settled },
-                {
-                  label: "Saldo a repassar",
-                  cents: result.expected - result.settled,
-                  tone: "finance-pending",
-                },
-              ]
-        }
-      />
+      {!advance && (
+        <FinanceMetrics
+          cards={[
+            { label: "Repasse previsto", cents: result.expected },
+            { label: "Repasse pago", cents: result.settled },
+            {
+              label: "Saldo a repassar",
+              cents: result.expected - result.settled,
+              tone: "finance-pending",
+            },
+          ]}
+        />
+      )}
       <Section
         title={advance ? "Recebimentos antecipados" : "Previsões de repasse"}
         subtitle={all ? "Todos os períodos" : monthLabel(month)}
       >
         <form
           action={path}
-          className="finance-filters"
+          className={"finance-filters" + (advance ? " advance-filters" : "")}
           aria-label="Filtrar operações de aluguel"
         >
           {!advance && <input type="hidden" name="historico" value="1" />}
@@ -147,16 +148,7 @@ export async function LeaseCashList({
               <option value="todos">Todos os períodos</option>
             </FinanceSelect>
           </Field>
-          <Field label="Mês e ano" controlId="lease-cash-month">
-            <Input
-              id="lease-cash-month"
-              type="month"
-              name="mes"
-              defaultValue={month}
-              min="2000-01"
-              max="2099-12"
-            />
-          </Field>
+          <RentMonthPicker key={month} month={month} />
           {advance && (
             <Field label="Data de referência" controlId="lease-cash-basis">
               <FinanceSelect
@@ -169,20 +161,22 @@ export async function LeaseCashList({
               </FinanceSelect>
             </Field>
           )}
-          <Field label="Situação" controlId="lease-cash-status">
-            <FinanceSelect
-              id="lease-cash-status"
-              name="situacao"
-              defaultValue={status}
-            >
-              <option value="">Todas</option>
-              {stateOptions.map((item) => (
-                <option key={item} value={item}>
-                  {label(item)}
-                </option>
-              ))}
-            </FinanceSelect>
-          </Field>
+          {!advance && (
+            <Field label="Situação" controlId="lease-cash-status">
+              <FinanceSelect
+                id="lease-cash-status"
+                name="situacao"
+                defaultValue={status}
+              >
+                <option value="">Todas</option>
+                {stateOptions.map((item) => (
+                  <option key={item} value={item}>
+                    {label(item)}
+                  </option>
+                ))}
+              </FinanceSelect>
+            </Field>
+          )}
           <button
             type="submit"
             className={buttonVariants({
@@ -193,7 +187,64 @@ export async function LeaseCashList({
             Filtrar
           </button>
         </form>
-        {result.rows.length === 0 ? (
+        {advance ? (
+          <div
+            className="finance-table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Aluguéis recebidos antecipadamente"
+          >
+            <table className="finance-table">
+              <thead>
+                <tr>
+                  <th scope="col">Vencimento</th>
+                  <th scope="col">Inquilino</th>
+                  <th scope="col">Proprietário</th>
+                  <th scope="col">Forma de pagamento</th>
+                  <th scope="col">Valor</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.rows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="py-8 text-center text-muted-foreground"
+                    >
+                      Nenhuma antecipação encontrada.
+                    </td>
+                  </tr>
+                ) : (
+                  result.rows.map((row) => (
+                    <tr key={row.source_id}>
+                      <td>{dateLabel(row.due_on)}</td>
+                      <td>{row.tenant_name}</td>
+                      <td>{row.owner_name}</td>
+                      <td>{row.payment_method}</td>
+                      <td>{money(row.received)}</td>
+                      <td>
+                        <span className="finance-status finance-status-paid">
+                          <i aria-hidden />
+                          Pago
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              <tfoot className="finance-table-totals">
+                <tr>
+                  <th scope="row" colSpan={4}>
+                    Total
+                  </th>
+                  <td>{money(result.total)}</td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        ) : result.rows.length === 0 ? (
           <EmptyFinance
             title={
               advance

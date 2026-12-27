@@ -5,9 +5,11 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission } from "@/features/auth/workspace";
 import { parseCurrency } from "@/features/finance/validation";
+import { readRegistryDetail } from "./data";
 import { financeEntryHref } from "@/features/finance/model";
 import {
   isRegistryArea,
+  openRentalEnd,
   registryAreas,
   registryFields,
   statusesByKind,
@@ -39,6 +41,11 @@ export async function saveRegistry(
   const values: Record<string, string> = {};
   for (const key of [
     "name",
+    "rental_other",
+    "rental_start",
+    "rental_end",
+    "rental_due",
+    "rental_rent",
     "status",
     "notes",
     "document",
@@ -51,7 +58,7 @@ export async function saveRegistry(
     "rent",
     "fee",
     ...(kind === "property"
-      ? ["has_iptu", "tax_cents", "iptu_destination"]
+      ? ["has_iptu", "tax_cents", "iptu_destination", "condo_destination"]
       : []),
     ...registryFields[kind].map((item) => item.key),
   ]) {
@@ -66,8 +73,12 @@ export async function saveRegistry(
     values,
     attempts: (previous.attempts ?? 0) + 1,
   });
+  const generatedName =
+    kind === "property" && !id
+      ? [field("address"), field("number")].filter(Boolean).join(", ")
+      : "";
   const core = schema.safeParse({
-    name: field("name"),
+    name: field("name") || generatedName,
     status: field("status"),
     notes: field("notes"),
   });
@@ -93,6 +104,13 @@ export async function saveRegistry(
     details.has_iptu = hasIptu;
     details.tax_cents = cents;
     if (hasIptu === "true") details.iptu_destination = destination;
+    const condoDestination = field("condo_destination");
+    const condoValue = field("condo_cents");
+    if (condoValue && !/^0+(,0{1,2})?$/.test(condoValue)) {
+      if (condoDestination !== "owner" && condoDestination !== "agency")
+        return fail("Informe quem paga o condomínio.");
+      details.condo_destination = condoDestination;
+    }
   }
   for (const item of registryFields[kind]) {
     const value = field(item.key);
@@ -152,26 +170,44 @@ export async function saveRegistry(
   if (rate && (!/^\d{1,3}(,\d{1,2})?$/.test(rate) || fee > 10000))
     return fail("Informe um percentual entre 0 e 100.");
 
-  const { data, error } = await supabase.rpc("registry_write", {
-    p_org: membership.organization.id,
-    p_kind: kind,
-    p_id: id,
-    p_version: version,
-    p_data: {
-      name: core.data.name,
-      status: core.data.status,
-      details,
-      document: document.replace(/\D/g, ""),
-      owner_id: owner,
-      tenant_id: tenant,
-      property_id: property,
-      starts_on: starts,
-      ends_on: ends,
-      due_day: due,
-      rent_cents: rent ? parseCurrency(rent) : null,
-      fee_bps: rate ? fee : null,
+  const linking =
+    !id &&
+    (kind === "tenant" || kind === "property") &&
+    Boolean(field("rental_other"));
+  const rental = linking
+    ? parseRental(field, kind === "property" ? rent : "")
+    : null;
+  if (
+    linking &&
+    (!rental || !z.uuid().safeParse(field("rental_other")).success)
+  )
+    return fail("Confira o início, vencimento e valor do aluguel.");
+  const { data, error } = await supabase.rpc(
+    linking ? "registry_write_with_rental" : "registry_write",
+    {
+      p_org: membership.organization.id,
+      p_kind: kind,
+      p_id: id,
+      p_version: version,
+      p_data: {
+        name: core.data.name,
+        status: core.data.status,
+        details,
+        document: document.replace(/\D/g, ""),
+        owner_id: owner,
+        tenant_id: tenant,
+        property_id: property,
+        starts_on: starts,
+        ends_on: ends,
+        due_day: due,
+        rent_cents: rent ? parseCurrency(rent) : null,
+        fee_bps: rate ? fee : null,
+        ...(rental
+          ? { rental: { ...rental, other_id: field("rental_other") } }
+          : {}),
+      },
     },
-  });
+  );
   if (error) {
     if (error.code === "23505")
       return fail("Já existe um cadastro com este documento ou código.");
@@ -181,7 +217,7 @@ export async function saveRegistry(
   const saved = z.uuid().safeParse(data);
   if (!saved.success) return fail("Não foi possível confirmar o cadastro.");
   revalidatePath("/cadastros", "layout");
-  if (kind === "property") {
+  if (kind === "property" || kind === "tenant" || kind === "lease") {
     revalidatePath("/financeiro/alugueis");
     revalidatePath("/financeiro/alugueis/[owner]", "page");
   }
@@ -237,4 +273,123 @@ export async function createLeaseForecast(
   revalidatePath("/financeiro/[area]", "page");
   revalidatePath("/cadastros", "layout");
   redirect(financeEntryHref("inflow", values.month, id.data, "create"));
+}
+
+function parseRental(field: (key: string) => string, fallbackRent = "") {
+  const start = field("rental_start");
+  const end = field("rental_end") || openRentalEnd;
+  const due = field("rental_due");
+  const rent = field("rental_rent") || fallbackRent;
+  if (
+    !z.iso.date().safeParse(start).success ||
+    !z.iso.date().safeParse(end).success ||
+    start > end ||
+    !/^\d{1,2}$/.test(due) ||
+    Number(due) < 1 ||
+    Number(due) > 31 ||
+    (rent && !parseCurrency(rent))
+  )
+    return null;
+  return {
+    starts_on: start,
+    ends_on: end,
+    due_day: due,
+    rent_cents: rent ? parseCurrency(rent) : null,
+  };
+}
+
+export async function saveRentalLink(
+  context: {
+    kind: "property" | "tenant";
+    id: string;
+    leaseId?: string;
+    version?: number;
+  },
+  previous: RegistryResult,
+  form: FormData,
+): Promise<RegistryResult> {
+  const { supabase, membership } = await requirePermission("operate");
+  const values = Object.fromEntries(
+    [
+      "rental_other",
+      "rental_start",
+      "rental_end",
+      "rental_due",
+      "rental_rent",
+    ].map((key) => [
+      key,
+      String(form.get(key) ?? "")
+        .trim()
+        .slice(0, 160),
+    ]),
+  );
+  const fail = (error: string) => ({
+    error,
+    values,
+    attempts: (previous.attempts ?? 0) + 1,
+  });
+  if (
+    !z.uuid().safeParse(context.id).success ||
+    !["property", "tenant"].includes(context.kind)
+  )
+    return fail("Cadastro inválido.");
+  const existing = context.leaseId
+    ? await readRegistryDetail("lease", context.leaseId)
+    : null;
+  if (
+    context.leaseId &&
+    (!existing ||
+      existing.version !== context.version ||
+      (context.kind === "property"
+        ? existing.property_id
+        : existing.tenant_id) !== context.id)
+  )
+    return fail("O aluguel mudou. Atualize a página.");
+  const propertyId =
+    existing?.property_id ??
+    (context.kind === "property" ? context.id : values.rental_other);
+  const tenantId =
+    existing?.tenant_id ??
+    (context.kind === "tenant" ? context.id : values.rental_other);
+  if (
+    !z.uuid().safeParse(propertyId).success ||
+    !z.uuid().safeParse(tenantId).success
+  )
+    return fail("Selecione o imóvel ou inquilino.");
+  const property = await readRegistryDetail("property", propertyId!);
+  if (!property) return fail("Imóvel indisponível.");
+  const rental = parseRental((key) => values[key] ?? "");
+  const rentCents =
+    rental?.rent_cents ?? (existing?.rent_cents || property.rent_cents);
+  if (!rental || !rentCents || BigInt(rentCents) <= 0n)
+    return fail("Confira o início, vencimento e valor do aluguel.");
+  const { error } = await supabase.rpc("registry_write", {
+    p_org: membership.organization.id,
+    p_kind: "lease",
+    p_id: existing?.id ?? null,
+    p_version: existing?.version ?? null,
+    p_data: {
+      name: existing?.name ?? "Locação " + crypto.randomUUID(),
+      status: existing?.status ?? "active",
+      details: existing?.details ?? {},
+      property_id: propertyId,
+      tenant_id: tenantId,
+      ...rental,
+      rent_cents: rentCents,
+      fee_bps: existing?.fee_bps ?? null,
+    },
+  });
+  if (error?.code === "22023" || error?.code === "GSI01")
+    return fail(error.message.replace(/contrato/gi, "aluguel"));
+  if (error) return fail("Não foi possível salvar o aluguel.");
+  revalidatePath("/cadastros", "layout");
+  revalidatePath("/financeiro/alugueis");
+  revalidatePath("/financeiro/alugueis/[owner]", "page");
+  redirect(
+    "/cadastros/" +
+      (context.kind === "property" ? "imoveis" : "inquilinos") +
+      "/" +
+      context.id +
+      "?salvo=1",
+  );
 }

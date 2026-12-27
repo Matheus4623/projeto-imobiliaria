@@ -18,6 +18,7 @@ import {
   CorrectionForm,
   EntryForm,
   SettlementForm,
+  PayablePaymentForm,
 } from "@/features/finance/forms";
 import {
   categoryKind,
@@ -30,6 +31,8 @@ import {
 
 const messages: Record<string, string> = {
   create: "Previsão cadastrada.",
+  receive_now: "Entrada registrada no caixa.",
+  pay_now: "Saída registrada no caixa.",
   edit: "Alterações salvas.",
   settle: "Movimentação confirmada no caixa.",
   cancel: "Previsão cancelada.",
@@ -43,11 +46,13 @@ export async function FinanceEntryPanel({
   query,
   direction,
   closeHref,
+  payables = false,
 }: {
   id: string;
   query: FinanceSearch;
   direction: Direction;
   closeHref: string;
+  payables?: boolean;
 }) {
   const [data, { membership }] = await Promise.all([
     readFinanceEntry(id),
@@ -122,7 +127,10 @@ export async function FinanceEntryPanel({
             </p>
           )}
           <p>
-            {entry.category_name} · {monthLabel(entry.reference_month)}
+            {ownerExpense.expense
+              ? "Despesa do proprietário · " + ownerExpense.expense.owner
+              : entry.category_name}{" "}
+            · {monthLabel(entry.reference_month)}
           </p>
         </div>
         <Link href={closeHref} className="finance-text-link">
@@ -181,7 +189,14 @@ export async function FinanceEntryPanel({
               title={inflow ? "Registrar recebimento" : "Registrar pagamento"}
               subtitle="Informe o valor que passou pela conta. Pagamentos e recebimentos parciais mantêm o restante em aberto."
             >
-              {banks.length > 0 && methods.length > 0 ? (
+              {(payables || entry.recurring_id) && !inflow ? (
+                <PayablePaymentForm
+                  requestId={randomUUID()}
+                  entryId={entry.id}
+                  amount={pending}
+                  today={today}
+                />
+              ) : banks.length > 0 && methods.length > 0 ? (
                 <SettlementForm
                   requestId={randomUUID()}
                   id={entry.id}
@@ -312,6 +327,7 @@ export async function FinanceEntryPanel({
                           </p>
                           <CorrectionForm
                             requestId={randomUUID()}
+                            payables={payables}
                             id={entry.id}
                             today={today}
                             movement={{ id: item.id, date: item.occurred_on }}
@@ -350,7 +366,9 @@ export async function FinanceEntryPanel({
                     <Link
                       className="finance-text-link"
                       href={
-                        "/financeiro/saidas?periodo=todos&recorrencia=" +
+                        (payables
+                          ? "/financeiro/contas-a-pagar?periodo=todos&status=not_cancelled&recorrencia="
+                          : "/financeiro/saidas?periodo=todos&recorrencia=") +
                         entry.recurring_id
                       }
                     >
@@ -381,6 +399,7 @@ export async function FinanceEntryPanel({
                 <summary>Editar previsão</summary>
                 <EntryForm
                   requestId={randomUUID()}
+                  payables={payables}
                   direction={entry.direction}
                   dueOn={entry.due_on}
                   month={entry.reference_month.slice(0, 7)}
@@ -418,6 +437,7 @@ export async function FinanceEntryPanel({
                 </p>
                 <CorrectionForm
                   requestId={randomUUID()}
+                  payables={payables}
                   id={entry.id}
                   today={today}
                 />

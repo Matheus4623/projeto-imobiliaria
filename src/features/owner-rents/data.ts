@@ -1,3 +1,6 @@
+import { agreementsSchema } from "@/features/agreements/model";
+import { todayInBrazil } from "@/features/finance/model";
+import { ownerAgreementStatement } from "./agreement-statement";
 import { z } from "zod";
 import { requirePermission } from "@/features/auth/workspace";
 import { supabaseConfig } from "@/lib/supabase/config";
@@ -14,9 +17,21 @@ const list = z.object({
       id: z.uuid(),
       name: z.string(),
       tenancies: count,
-      rent: cents,
-      paid: cents,
-      subtotal: cents,
+      overdue_count: count.default(0),
+      overdue_month: z.iso.date().nullable().default(null),
+      payment_pending: count,
+      payout_paid: z.boolean(),
+      payout_pending: z.boolean(),
+      payout_legacy: z.boolean(),
+      payout_date: z.iso.date().nullable(),
+      report_status: z.enum([
+        "not_sent",
+        "sent",
+        "outdated",
+        "failed",
+        "unconfirmed",
+      ]),
+      report_date: z.iso.date().nullable(),
     }),
   ),
 });
@@ -35,6 +50,77 @@ const detail = z.object({
   iptu_enabled: z.boolean().default(false),
   iptu_received: cents.default(0n),
   iptu_payout: cents.default(0n),
+  iptu_total: cents.optional(),
+  other_expenses: cents.optional(),
+  overdue_months: z
+    .array(
+      z.object({
+        reference_month: z.iso.date(),
+        count,
+        balance: cents,
+        tenants: z
+          .array(
+            z.object({
+              lease_id: z.uuid(),
+              tenant: z.string(),
+              balance: cents,
+            }),
+          )
+          .default([]),
+      }),
+    )
+    .default([]),
+  late_receipts: z
+    .array(
+      z.object({
+        lease_id: z.uuid(),
+        reference_month: z.iso.date(),
+        tenant: z.string(),
+        address: z.string(),
+        received_on: z.iso.date(),
+        rent: cents,
+        interest: cents,
+        iptu: cents,
+        condo: cents,
+        fee: cents,
+        expenses: cents,
+        transfer: cents,
+      }),
+    )
+    .default([]),
+  late_discounts: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        reference_month: z.iso.date(),
+        description: z.string(),
+        amount: cents,
+      }),
+    )
+    .default([]),
+  later_payout_months: z
+    .array(z.object({ month: z.iso.date(), amount: cents }))
+    .default([]),
+  received_totals: z.object({
+    rent: cents,
+    interest: cents,
+    subtotal: cents,
+    iptu: cents,
+    condo: cents,
+    collected: cents,
+    fee: cents,
+    expenses: cents,
+    transfer: cents,
+  }),
+  discounts: z.array(
+    z.object({
+      id: z.uuid(),
+      description: z.string(),
+      amount: cents,
+      version: count,
+      locked: z.boolean().default(false),
+    }),
+  ),
   expense_rows: z.array(
     z.object({
       expense_id: z.uuid(),
@@ -63,6 +149,14 @@ const detail = z.object({
       iptu: cents.default(0n),
       iptu_paid: cents.default(0n),
       iptu_received: cents.default(0n),
+      interest: cents,
+      condo_received: cents,
+      condo_expected: cents,
+      condo_destination: z.enum(["owner", "agency"]).nullable(),
+      received_subtotal: cents,
+      collected: cents,
+      received_fee: cents,
+      transfer: cents,
       iptu_entry: z.uuid().nullable().default(null),
       iptu_version: count.default(0),
       iptu_cancelled: z.boolean().default(false),
@@ -106,7 +200,7 @@ export async function readOwnerRentList(
   page: number,
 ) {
   const { supabase, membership } = await requirePermission("consult");
-  const { data, error } = await supabase.rpc("owner_rent_list", {
+  const { data, error } = await supabase.rpc("owner_rent_overview", {
     p_org: membership.organization.id,
     p_month: month + "-01",
     p_query: search,
@@ -158,6 +252,12 @@ const monthlyPayoutStatus = z.object({
   iptu: cents,
   iptu_already_paid: cents,
   suggested: cents,
+  agreement_balance: cents.default(0n),
+  agreement_paid: cents.default(0n),
+  agreement_latest: z.iso.date().nullable().default(null),
+  paid_total: cents.default(0n),
+  payout_count: count.default(0),
+  open_payout: z.boolean().default(false),
   legacy_conflict: z.boolean(),
   active: monthlyPayout.nullable(),
   latest_received_on: z.iso.date().nullable(),
@@ -192,6 +292,8 @@ const monthlyPayoutList = z.object({
         owner: z.string(),
         reference_month: z.iso.date(),
         paid_on: z.iso.date(),
+        origin_months: z.array(z.iso.date()),
+        agreement: cents.default(0n),
         subtotal: cents,
         iptu: cents,
         expected: cents,
@@ -212,17 +314,104 @@ export async function readOwnerMonthlyPayoutList(
   month: string | null,
   search: string,
   page: number,
+  origin: "todas" | "anterior" | "anteriores",
 ) {
   const { supabase, membership } = await requirePermission("consult");
-  const { data, error } = await supabase.rpc("owner_monthly_payout_list", {
-    p_org: membership.organization.id,
-    p_month: month ? month + "-01" : null,
-    p_query: search,
-    p_page: page,
-  });
+  const { data, error } = await supabase.rpc(
+    "owner_monthly_payout_list_filtered",
+    {
+      p_org: membership.organization.id,
+      p_month: month ? month + "-01" : null,
+      p_query: search,
+      p_page: page,
+      p_origin: origin,
+    },
+  );
   if (error) {
     if (migrationPending(error)) return null;
     throw new Error("Não foi possível consultar os repasses mensais.");
   }
   return data === null ? null : monthlyPayoutList.parse(data);
+}
+
+export async function readOwnerAgreements(owner: string, month: string) {
+  const { supabase, membership } = await requirePermission("consult");
+  const { data, error } = await supabase.rpc("agreements_read", {
+    p_org: membership.organization.id,
+    p_month: month + "-01",
+    p_query: "",
+  });
+  if (error)
+    throw new Error("Não foi possível consultar as parcelas dos acordos.");
+  const { rows } = agreementsSchema.pick({ rows: true }).parse(data);
+  return ownerAgreementStatement(rows, owner, month, todayInBrazil());
+}
+
+const report = z.object({
+  detail,
+  payout: monthlyPayoutStatus,
+  expenses: z.array(
+    z.object({
+      id: z.uuid(),
+      reference_month: z.iso.date(),
+      property: z.string(),
+      tenant: z.string().nullable(),
+      description: z.string(),
+      category: z.string(),
+      status: z.enum([
+        "pending",
+        "partial",
+        "overdue",
+        "completed",
+        "cancelled",
+      ]),
+      expected: cents,
+      paid: cents,
+      deducted: cents,
+      available: cents,
+    }),
+  ),
+  previous_expenses: z.array(
+    z.object({
+      id: z.uuid(),
+      reference_month: z.iso.date(),
+      property: z.string(),
+      tenant: z.string(),
+      description: z.string(),
+      amount: cents,
+    }),
+  ),
+  payouts: z.array(
+    z.object({
+      date: z.iso.date(),
+      amount: cents,
+      agreement: cents.default(0n),
+      settled: cents,
+      status: z.enum([
+        "pending",
+        "partial",
+        "overdue",
+        "completed",
+        "cancelled",
+      ]),
+    }),
+  ),
+});
+export type OwnerRentReport = z.infer<typeof report> & {
+  agreements: ReturnType<typeof ownerAgreementStatement>;
+};
+
+export async function readOwnerRentReport(owner: string, month: string) {
+  const { supabase, membership } = await requirePermission("consult");
+  const { data, error } = await supabase.rpc("owner_rent_report", {
+    p_org: membership.organization.id,
+    p_owner: owner,
+    p_month: month + "-01",
+  });
+  if (error) throw new Error("Não foi possível gerar o relatório de aluguéis.");
+  if (data === null) return null;
+  return {
+    ...report.parse(data),
+    agreements: await readOwnerAgreements(owner, month),
+  };
 }

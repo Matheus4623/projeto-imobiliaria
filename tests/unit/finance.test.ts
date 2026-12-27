@@ -55,6 +55,22 @@ describe("dados financeiros", () => {
       financeFilters({ periodo: "mes", mes: "2026-12" }, true).allPeriods,
     ).toBe(false);
     expect(intervalLabel(12)).toBe("Anual");
+    expect(financeFilters({}, true, "outflow")).toMatchObject({
+      period: "mes-e-vencidos",
+      allPeriods: false,
+    });
+    expect(financeFilters({ periodo: "todos" }, true, "outflow")).toMatchObject(
+      { period: "todos", allPeriods: true },
+    );
+    expect(financeFilters({ periodo: "mes" }, true, "outflow").period).toBe(
+      "mes",
+    );
+    expect(financeFilters({}, true, "inflow").period).toBe("todos");
+    expect(financeFilters({}, false, "outflow").status).toBe("not_cancelled");
+    expect(
+      financeFilters({ status: "cancelled" }, false, "outflow").status,
+    ).toBe("cancelled");
+    expect(financeFilters({}, false, "inflow").status).toBe("");
   });
 
   it("exige motivo nos estornos e nos cancelamentos", () => {

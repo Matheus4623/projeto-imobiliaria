@@ -55,7 +55,10 @@
 .finance-filters {
   display: grid;
   grid-template-columns:
-    minmax(155px, 1.55fr) repeat(4, minmax(105px, 1fr))
+    minmax(155px, 1.55fr) minmax(105px, 1fr) minmax(280px, 1.05fr) repeat(
+      2,
+      minmax(105px, 1fr)
+    )
     auto;
   align-items: end;
   gap: 0.65rem;
@@ -170,6 +173,25 @@
 }
 .finance-table tbody tr:last-child td {
   border-bottom: 0;
+}
+.finance-table-totals {
+  color: var(--primary);
+}
+.finance-table-totals th,
+.finance-table-totals td {
+  background: color-mix(in srgb, var(--brand-gold) 15%, var(--card));
+  border-top: 1px solid color-mix(in srgb, var(--brand-gold) 70%, var(--border));
+  border-bottom: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
+}
+.finance-table-totals th:first-child {
+  border-radius: 0.4rem 0 0 0.4rem;
+}
+.finance-table-totals td:last-child {
+  border-radius: 0 0.4rem 0.4rem 0;
 }
 .finance-record {
   display: flex;
@@ -439,12 +461,6 @@
   margin-top: 0.85rem;
   scroll-margin-top: 1rem;
 }
-.finance-dashboard-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  margin-top: 0.85rem;
-}
 
 @media (max-width: 1220px) {
   .finance-filters {
@@ -497,4 +513,209 @@
 
 .finance-metric p.finance-metric-accent {
   color: var(--primary);
+}
+
+.fixed-expense-table .fixed-expense-description {
+  min-width: 150px;
+  max-width: 280px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.fixed-expense-description strong,
+.fixed-expense-description small {
+  display: block;
+}
+
+.fixed-expense-description small {
+  margin-top: 0.18rem;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+}
+
+.fixed-expense-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.fixed-expense-actions .finance-toggle-form button {
+  height: 2rem;
+  min-height: 2rem;
+  padding-inline: 0.65rem;
+  font-size: 0.72rem;
+}
+
+.fixed-expense-payment > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+}
+
+.fixed-expense-payment > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fixed-expense-payment[open] {
+  min-width: 12rem;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+
+.fixed-expense-payment form {
+  margin-top: 0.65rem;
+  white-space: normal;
+}
+
+.payables-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.7rem;
+  margin-top: 1rem;
+}
+
+.payables-filters > .finance-field {
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+.payables-filters > .finance-field:first-child {
+  flex-basis: 185px;
+}
+
+.payables-filters button {
+  flex-shrink: 0;
+}
+
+.payables-filters > .finance-field:has([name="mes"]) {
+  flex-basis: 280px;
+}
+
+.payables-filters > .finance-field:has([name="periodo"]) {
+  flex-basis: 210px;
+}
+
+.payable-create-fields {
+  margin-top: 1rem;
+}
+
+.payable-create-fields > .finance-form {
+  margin-top: 1.2rem;
+  gap: 1rem;
+}
+
+.payable-create-fields .finance-grid {
+  gap: 1rem;
+}
+
+.workspace-main:has(> .payable-due-alert) {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - 67px);
+}
+/* A última ação do formulário deve ficar acima do alerta ao fim da rolagem. */
+.payable-due-alert {
+  position: sticky;
+  z-index: 40;
+  margin: auto 0 0 auto;
+  bottom: 1.25rem;
+  width: min(410px, 100%);
+  max-height: min(500px, 70vh);
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--warning-soft) 78%, var(--card));
+  color: var(--foreground);
+  border: 1px solid color-mix(in srgb, var(--brand-gold) 75%, var(--border));
+  border-radius: 0.9rem;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 22%);
+  overflow: hidden;
+}
+
+.payable-alert-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.8rem 0.9rem;
+  background: var(--brand-gold);
+  color: var(--brand-deep);
+  border-bottom: 1px solid var(--border);
+}
+
+.payable-alert-header .text-muted-foreground,
+.payable-alert-header button {
+  color: var(--brand-deep);
+}
+
+.payable-alert-header button:hover {
+  background: color-mix(in srgb, var(--brand-deep) 12%, var(--brand-gold));
+  color: var(--brand-deep);
+}
+
+.payable-alert-icon {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  flex-shrink: 0;
+  border-radius: 0.55rem;
+}
+
+.payable-alert-overdue {
+  color: var(--negative);
+  background: var(--negative-soft);
+}
+
+.payable-alert-today {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.payable-alert-list {
+  overflow-y: auto;
+  min-height: 0;
+  padding-inline: 0.9rem;
+}
+
+.payable-alert-list > li {
+  padding-block: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.payable-alert-list > li:last-child {
+  border-bottom: 0;
+}
+
+.payable-alert-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.payable-alert-footer {
+  border-top: 1px solid var(--border);
+  padding: 0.7rem 0.9rem;
+  text-align: right;
+}
+
+@media (max-width: 530px) {
+  .payable-due-alert {
+    bottom: 0.65rem;
+    max-height: 60vh;
+  }
+}
+@media (min-width: 1221px) {
+  .finance-filters.advance-filters {
+    grid-template-columns:
+      minmax(155px, 1.5fr) minmax(105px, 1fr) minmax(280px, 1.05fr)
+      minmax(140px, 1fr) auto;
+  }
+}
+@media (max-width: 1220px) {
+  .finance-filters > .finance-field:has(input[name="mes"][type="hidden"]) {
+    grid-column: span 2;
+  }
 }

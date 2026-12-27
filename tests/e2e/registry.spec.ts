@@ -86,7 +86,9 @@ test("recebe aluguel, edita despesas e retorna pagamento a pendente sem página 
   ).toBeDisabled();
   await expect(tenantRow).toContainText("Guia paga pelo proprietário");
   await expect(tenantRow).not.toContainText(/IPTU recebido R\$/);
-  await expect(tenantRow).toContainText(/R\$\s*1\.575,00/);
+  await expect(
+    tenantRow.getByRole("cell", { name: /^R\$\s*0,00$/ }).first(),
+  ).toBeVisible();
   const pendingStatus = tenantRow.getByText("Pendente", { exact: true });
   await expect(pendingStatus).toHaveClass(/finance-status-pending/);
   await pendingStatus.click();
@@ -113,15 +115,36 @@ test("recebe aluguel, edita despesas e retorna pagamento a pendente sem página 
     page.getByText("Recebimento de aluguel confirmado.", { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("columnheader", { name: "Total pago", exact: true }),
+    page.getByRole("columnheader", { name: "Aluguel", exact: true }),
   ).toBeVisible();
   await expect(
-    tenantRow.getByRole("cell", { name: /^R\$\s*975,00$/ }),
+    tenantRow.getByRole("cell", { name: /^R\$\s*885,00$/ }),
   ).toBeVisible();
   await expect(
     tenantRow.getByRole("link", { name: "Ver lançamento", exact: true }),
   ).toHaveCount(0);
   await expect(pendingStatus).toHaveClass(/finance-status-pending/);
+  await expect(
+    page.getByRole("button", { name: "Lançar repasse", exact: true }),
+  ).toBeEnabled();
+  await page
+    .getByRole("button", { name: "Lançar repasse", exact: true })
+    .click();
+  const firstPayoutDialog = page.getByRole("dialog", {
+    name: "Lançar repasse",
+    exact: true,
+  });
+  await expect(
+    firstPayoutDialog.getByLabel("Valor repassado (R$)"),
+  ).toHaveValue("885,00");
+  await firstPayoutDialog.getByLabel("Valor repassado (R$)").fill("500,00");
+  await firstPayoutDialog
+    .getByRole("button", { name: "Confirmar repasse" })
+    .click();
+  await expect(
+    page.getByText("Repasse mensal registrado como pago.", { exact: true }),
+  ).toBeVisible();
+  await expect(pendingStatus).toBeVisible();
   if (
     !(await tenantRow
       .getByLabel("Valor recebido (R$)", { exact: true })
@@ -140,29 +163,26 @@ test("recebe aluguel, edita despesas e retorna pagamento a pendente sem página 
   const paidStatus = tenantRow.getByText("Pago", { exact: true });
   await expect(paidStatus).toHaveClass(/finance-status-paid/);
   await expect(
-    tenantRow.getByRole("cell", { name: /^R\$\s*1\.825,00$/ }),
+    tenantRow.getByRole("cell", { name: /^R\$\s*1\.650,00$/ }),
   ).toBeVisible();
   await expect(pendingStatus).toHaveCount(0);
   await expect(tenantRow).toContainText("Guia paga pelo proprietário");
   await expect(tenantRow).not.toContainText(/IPTU recebido R\$/);
   await expect(tenantRow).toContainText(/R\$\s*75,00/);
-  await expect(
-    page.locator("article").filter({
-      has: page.getByRole("heading", {
-        name: "Valor recebido até o momento",
-        exact: true,
-      }),
-    }),
-  ).toContainText(/1\.825,00/);
-  await expect(tenantRow).toContainText(/R\$\s*1\.575,00/);
-  await expect(
-    page.locator("article").filter({
-      has: page.getByRole("heading", {
-        name: "Valor a repassar",
-        exact: true,
-      }),
-    }),
-  ).toContainText(/1\.650,00/);
+  const totals = page.getByRole("row").filter({
+    has: page.getByRole("rowheader", { name: "Total", exact: true }),
+  });
+  await expect(totals).toContainText(/1\.650,00/);
+  await expect(tenantRow).toContainText(/R\$\s*1\.650,00/);
+  for (const name of [
+    "Valor recebido até o momento",
+    "Taxa adm",
+    "Valor a repassar",
+  ]) {
+    await expect(page.getByRole("heading", { name, exact: true })).toHaveCount(
+      0,
+    );
+  }
   await tenantRow.getByText("Adicionar despesas", { exact: true }).click();
   const rentExpenses = tenantRow.getByRole("form", {
     name: "Despesas de Inquilino teste",
@@ -198,7 +218,18 @@ test("recebe aluguel, edita despesas e retorna pagamento a pendente sem página 
   await expect(
     page.getByText("2 despesas registradas como pagas.", { exact: true }),
   ).toBeVisible();
-  await expect(tenantRow).toContainText(/R\$\s*1\.040,00/);
+  await expect(tenantRow).toContainText(/R\$\s*1\.115,00/);
+  await expect(totals.getByRole("cell")).toHaveText([
+    /1\.750,00/,
+    /0,00/,
+    /1\.750,00/,
+    /75,00/,
+    /0,00/,
+    /535,00/,
+    /175,00/,
+    /1\.115,00/,
+    "",
+  ]);
   await tenantRow.getByText("Ver despesas (2)", { exact: true }).click();
   await expect(
     tenantRow.getByText("Troca de fechadura", { exact: true }),
@@ -212,7 +243,7 @@ test("recebe aluguel, edita despesas e retorna pagamento a pendente sem página 
   await expect(
     page.getByText("Despesa excluída. Subtotal atualizado.", { exact: true }),
   ).toBeVisible();
-  await expect(tenantRow).toContainText(/R\$\s*1\.075,00/);
+  await expect(tenantRow).toContainText(/R\$\s*1\.150,00/);
   const remaining = tenantRow.getByText("Ver despesas (1)", { exact: true });
   const reformText = tenantRow.getByText("Reforma do imóvel", { exact: true });
   if (!(await reformText.isVisible())) await remaining.click();
@@ -234,7 +265,7 @@ test("recebe aluguel, edita despesas e retorna pagamento a pendente sem página 
   await expect(
     page.getByText("Despesa atualizada.", { exact: true }),
   ).toBeVisible();
-  await expect(tenantRow).toContainText(/R\$\s*1\.055,00/);
+  await expect(tenantRow).toContainText(/R\$\s*1\.130,00/);
   await expect(page).toHaveURL(/\/financeiro\/alugueis\//);
   const revised = tenantRow.getByText("Reforma revisada", { exact: true });
   if (!(await revised.isVisible())) await remaining.click();
@@ -250,13 +281,18 @@ test("recebe aluguel, edita despesas e retorna pagamento a pendente sem página 
   await correction.getByLabel("Descrição da despesa").fill("Reforma do imóvel");
   await correction.getByLabel("Valor da despesa (R$)").fill("500,00");
   await correction.getByRole("button", { name: "Salvar edição" }).click();
-  await expect(tenantRow).toContainText(/R\$\s*1\.075,00/);
-  await page.getByRole("button", { name: "Lançar repasse" }).click();
-  const payoutDialog = page.getByRole("dialog", { name: "Lançar repasse" });
+  await expect(tenantRow).toContainText(/R\$\s*1\.150,00/);
+  await page.getByRole("button", { name: "Lançar novo repasse" }).click();
+  const payoutDialog = page.getByRole("dialog", {
+    name: "Lançar novo repasse",
+  });
   await expect(payoutDialog.getByLabel("Valor repassado (R$)")).toHaveValue(
-    "1150,00",
+    "650,00",
   );
-  await payoutDialog.getByLabel("Valor repassado (R$)").fill("1140,00");
+  await payoutDialog.getByLabel("Valor repassado (R$)").fill("650,00");
+  const effectivePayoutMonth = (
+    await payoutDialog.getByLabel("Data do repasse").inputValue()
+  ).slice(0, 7);
   await payoutDialog.getByRole("button", { name: "Confirmar repasse" }).click();
   await expect(
     page.getByText("Repasse mensal registrado como pago.", { exact: true }),
@@ -267,26 +303,50 @@ test("recebe aluguel, edita despesas e retorna pagamento a pendente sem página 
   await expect(
     page.getByRole("link", { name: "Repasse registrado" }),
   ).toHaveCount(0);
-  await page.goto("/financeiro/repasses?mes=2027-01");
+  const payoutPage = await page.goto(
+    "/financeiro/repasses?mes=" + effectivePayoutMonth,
+  );
+  await expect(page.getByLabel("Proprietário", { exact: true })).toBeVisible();
+  // O filtro precisa vir no HTML mesmo antes da hidratação.
+  expect(await payoutPage?.text()).toContain(
+    'aria-label="Filtrar repasses mensais"',
+  );
+  await expect(
+    page.getByRole("columnheader", { name: "Competência de origem" }),
+  ).toBeVisible();
   await expect(
     page
       .getByRole("region", { name: "Repasses mensais" })
       .getByRole("row")
-      .filter({ hasText: "Proprietária teste" }),
-  ).toContainText(/R\$\s*1\.140,00/);
+      .filter({ hasText: "Proprietária teste" })
+      .filter({ hasText: /650,00/ }),
+  ).toContainText(/R\$\s*650,00/);
   await page.goto("/financeiro/alugueis-antecipados?mes=2025-12");
+  const advances = page.getByRole("region", {
+    name: "Aluguéis recebidos antecipadamente",
+  });
+  await expect(advances.getByRole("columnheader")).toHaveText([
+    "Vencimento",
+    "Inquilino",
+    "Proprietário",
+    "Forma de pagamento",
+    "Valor",
+    "Status",
+  ]);
+  const advance = advances
+    .getByRole("row")
+    .filter({ hasText: "Inquilino teste" })
+    .filter({ hasText: "Pago" })
+    .first();
+  await expect(advance).toContainText("10/01/2027");
+  await expect(advance).toContainText("Proprietária teste");
+  await expect(advance).toContainText("Não informada");
+  await expect(advance.getByText("Pago", { exact: true })).toHaveClass(
+    /finance-status-paid/,
+  );
   await expect(
-    page.getByRole("link", { name: "CT-E2E", exact: true }),
+    advances.getByRole("rowheader", { name: "Total" }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Ver recebimento" }).click();
-  await expect(
-    page.getByText("Antecipado · janeiro de 2027").first(),
-  ).toBeVisible();
-  await expect(page).toHaveURL(/\/financeiro\/entradas\?/);
-  await expect(
-    page.getByText("Registrar repasse ao proprietário", { exact: true }),
-  ).toHaveCount(0);
-  await expect(page.locator("#movimento")).toBeVisible();
   await page.goto(ownerRentsUrl);
   await page
     .getByRole("link", { name: "Ver todas as despesas da competência" })
@@ -373,4 +433,206 @@ test("recebe aluguel, edita despesas e retorna pagamento a pendente sem página 
   await expect(
     tenantRow.getByRole("button", { name: "Confirmar recebimento" }),
   ).toBeVisible();
+  await page.goto("/cadastros/imoveis");
+  await page.getByRole("link", { name: "IM-E2E", exact: true }).click();
+  await page.getByRole("link", { name: "Editar cadastro" }).click();
+  await page.getByLabel("Condomínio (R$)", { exact: true }).fill("200,00");
+  await page
+    .getByLabel("Quem paga a guia do condomínio?")
+    .selectOption("agency");
+  await page.getByRole("button", { name: "Salvar cadastro" }).click();
+  await page.goto("/financeiro/alugueis/" + ownerId + "?mes=2025-02");
+  await overdueStatus.click();
+  await tenantRow
+    .getByLabel("Multa/Juros recebidos (R$)", { exact: true })
+    .fill("50,00");
+  await expect(
+    tenantRow.getByLabel("Condomínio recebido (R$)", { exact: true }),
+  ).toHaveValue("200,00");
+  await tenantRow
+    .getByLabel("Data da movimentação", { exact: true })
+    .fill("2025-02-28");
+  await tenantRow
+    .getByRole("button", { name: "Confirmar recebimento" })
+    .click();
+  await expect(totals.getByRole("cell")).toHaveText([
+    /1\.750,00/,
+    /50,00/,
+    /1\.800,00/,
+    /75,00/,
+    /200,00/,
+    /0,00/,
+    /180,00/,
+    /1\.695,00/,
+    "",
+  ]);
+  const discounts = page.locator("section").filter({
+    has: page.getByRole("heading", {
+      name: "Adiantamentos",
+      exact: true,
+    }),
+  });
+  await discounts
+    .getByRole("button", { name: "Adicionar adiantamento" })
+    .click();
+  await discounts.getByLabel("Descrição", { exact: true }).fill("Seguro");
+  await discounts.getByLabel("Valor (R$)", { exact: true }).fill("100,00");
+  await discounts.getByRole("button", { name: "Salvar adiantamento" }).click();
+  await expect(discounts).toContainText(/1\.595,00/);
+  await discounts
+    .getByRole("button", { name: "Editar adiantamento Seguro", exact: true })
+    .click();
+  await discounts.getByLabel("Valor (R$)", { exact: true }).fill("120,00");
+  await discounts.getByRole("button", { name: "Salvar adiantamento" }).click();
+  await expect(discounts).toContainText(/1\.575,00/);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await discounts
+    .getByRole("button", { name: "Excluir adiantamento Seguro", exact: true })
+    .click();
+  await expect(discounts).toContainText(/1\.695,00/);
+  await tenantRow.getByText("Pago", { exact: true }).click();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await tenantRow.getByRole("button", { name: "Voltar para pendente" }).click();
+  await expect(totals.getByRole("cell").nth(7)).toHaveText(/0,00/);
+  await expect(overdueStatus).toBeVisible();
+
+  await page.goto("/financeiro/alugueis?mes=2025-03");
+  const overdueOwner = page
+    .getByRole("row")
+    .filter({ hasText: "Proprietária teste" });
+  await overdueOwner
+    .getByRole("link", { name: "1 vencido", exact: true })
+    .click();
+  const pastDue = page.getByRole("complementary", {
+    name: "Aluguéis vencidos de competências anteriores",
+  });
+  await expect(pastDue).toContainText("1 aluguel vencido");
+  await expect(pastDue).toContainText("Inquilino teste");
+  await expect(pastDue).toContainText(/2\.025,00/);
+  await pastDue
+    .getByRole("link", { name: "fevereiro de 2025 (1)", exact: true })
+    .click();
+  await expect(page).toHaveURL(/mes=2025-02/);
+  await overdueStatus.click();
+  await tenantRow
+    .getByLabel("Data da movimentação", { exact: true })
+    .fill("2025-03-15");
+  await tenantRow
+    .getByRole("button", { name: "Confirmar recebimento" })
+    .click();
+  await expect(tenantRow.getByText("Pago", { exact: true })).toBeVisible();
+  await page.goto("/financeiro/alugueis/" + ownerId + "?mes=2025-03");
+  await expect(pastDue).toHaveCount(0);
+  const late = page.getByRole("region", {
+    name: "Recebimentos de meses anteriores",
+  });
+  await expect(late).toContainText("Inquilino teste");
+  await expect(late).toContainText("Rua do teste");
+  await expect(late).toContainText("fevereiro de 2025");
+  await expect(late).toContainText(/1\.650,00/);
+  const latePayout = page.getByRole("button", {
+    name: "Lançar repasse",
+    exact: true,
+  });
+  await expect(latePayout).toBeEnabled();
+  await latePayout.click();
+  const dialog = page.getByRole("dialog", {
+    name: "Lançar repasse",
+    exact: true,
+  });
+  await expect(dialog.getByLabel("Valor repassado (R$)")).toHaveValue(
+    "1650,00",
+  );
+  await dialog.getByRole("button", { name: "Confirmar repasse" }).click();
+  await expect(
+    page.getByText("Repasse mensal registrado como pago.", { exact: true }),
+  ).toBeVisible();
+  await page.goto("/financeiro/alugueis/" + ownerId + "?mes=2025-02");
+  await expect(
+    page.getByText("Recebimentos destinados a repasses de meses posteriores", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Lançar repasse", exact: true }),
+  ).toBeDisabled();
+});
+
+test("cadastros simples vinculam o inquilino diretamente ao imóvel", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto("/login");
+  await page
+    .getByLabel("E-mail", { exact: true })
+    .fill("financeiro@example.test");
+  await page.getByLabel("Senha", { exact: true }).fill("senha-ficticia-123");
+  await page.getByRole("button", { name: "Entrar na plataforma" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Visão geral financeira" }),
+  ).toBeVisible();
+
+  await page.goto("/cadastros/proprietarios/novo");
+  await page
+    .getByLabel("Nome ou razão social")
+    .fill("Proprietário simplificado E2E");
+  await page.getByRole("button", { name: "Salvar cadastro" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Proprietário simplificado E2E" }),
+  ).toBeVisible();
+  const ownerUrl = page.url();
+  await expect(page.getByText("Vínculos e contratos")).toHaveCount(0);
+
+  await page.goto("/cadastros/inquilinos/novo");
+  await page
+    .getByLabel("Nome ou razão social")
+    .fill("Inquilina simplificada E2E");
+  await page.getByRole("button", { name: "Salvar cadastro" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Inquilina simplificada E2E" }),
+  ).toBeVisible();
+
+  await page.goto(ownerUrl);
+  await page.getByRole("link", { name: "Cadastrar imóvel" }).click();
+  await expect(
+    page.getByLabel("Proprietário", { exact: true }).locator("option:checked"),
+  ).toHaveText("Proprietário simplificado E2E");
+  await page
+    .getByLabel("Endereço", { exact: true })
+    .fill("Rua Cadastro Simplificado E2E");
+  await page.getByLabel("Número", { exact: true }).fill("99");
+  await page.getByLabel("Aluguel (R$)", { exact: true }).fill("1200,00");
+  await page.getByLabel("Taxa administrativa (%)").fill("10");
+  await page
+    .getByLabel("Inquilino", { exact: true })
+    .selectOption({ label: "Inquilina simplificada E2E" });
+  await page.getByLabel("Início do aluguel").fill("2027-01-01");
+  await page.getByLabel("Dia de vencimento").fill("14");
+  await page.getByRole("button", { name: "Salvar cadastro" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Rua Cadastro Simplificado E2E, 99" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Inquilina simplificada E2E" }),
+  ).toBeVisible();
+  await expect(page.getByText("Vínculos e contratos")).toHaveCount(0);
+  await page.getByRole("link", { name: "Inquilina simplificada E2E" }).click();
+  await expect(
+    page.getByRole("link", { name: "Rua Cadastro Simplificado E2E, 99" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", {
+      name: "Proprietário: Proprietário simplificado E2E",
+    }),
+  ).toBeVisible();
+
+  await page.goto("/financeiro/alugueis?mes=2027-01");
+  await page
+    .getByRole("link", { name: "Proprietário simplificado E2E" })
+    .click();
+  const row = page
+    .getByRole("row")
+    .filter({ hasText: "Inquilina simplificada E2E" });
+  await expect(row).toContainText("14/01/2027");
+  await expect(row).toContainText("10%");
 });

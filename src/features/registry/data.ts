@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requirePermission } from "@/features/auth/workspace";
 import {
+  rentalContextRow,
   registryDetail,
   registryOption,
   registryRow,
@@ -59,4 +60,16 @@ export async function readRegistryOptions() {
   });
   if (error) throw new Error("Não foi possível consultar os vínculos.");
   return z.array(registryOption).parse(data);
+}
+
+export async function readRentalContext(kind: RegistryKind, id: string) {
+  const { supabase, membership } = await requirePermission("consult");
+  const { data, error } = await supabase.rpc("registry_rental_context", {
+    p_org: membership.organization.id,
+    p_kind: kind,
+    p_id: id,
+  });
+  if (error)
+    throw new Error("Não foi possível consultar os aluguéis vinculados.");
+  return z.array(rentalContextRow).parse(data);
 }

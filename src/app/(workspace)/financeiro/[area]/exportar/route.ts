@@ -1,7 +1,11 @@
 import type { NextRequest } from "next/server";
 import { financeCsv } from "@/features/finance/csv";
-import { readFinanceList } from "@/features/finance/data";
-import { financeFilters, financeModule } from "@/features/finance/model";
+import { readFinanceList, readPayables } from "@/features/finance/data";
+import {
+  financeFilters,
+  financeModule,
+  payableFilters,
+} from "@/features/finance/model";
 
 export async function GET(
   request: NextRequest,
@@ -13,8 +17,14 @@ export async function GET(
   const filters = financeFilters(
     Object.fromEntries(request.nextUrl.searchParams),
     view.openOnly,
+    view.direction,
   );
-  const data = await readFinanceList(view.direction, view.openOnly, filters);
+  const data =
+    area === "contas-a-pagar"
+      ? await readPayables(
+          payableFilters(Object.fromEntries(request.nextUrl.searchParams)),
+        )
+      : await readFinanceList(view.direction, view.openOnly, filters);
   return new Response(financeCsv(data.rows), {
     headers: {
       "Cache-Control": "private, no-store",

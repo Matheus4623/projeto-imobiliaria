@@ -151,3 +151,22 @@ export type RegistryResult = {
   values?: Record<string, string>;
   attempts?: number;
 };
+
+export const openRentalEnd = "2099-12-31";
+export const rentalContextRow = z.object({
+  property_id: z.uuid(),
+  property: z.string(),
+  address: z.string(),
+  owner_id: z.uuid(),
+  owner: z.string(),
+  tenant_id: z.uuid().nullable(),
+  tenant: z.string().nullable(),
+  lease_id: z.uuid().nullable(),
+  version: z.number().nullable(),
+  status: z.string().nullable(),
+  starts_on: z.string().nullable(),
+  ends_on: z.string().nullable(),
+  rent_cents: z.string().nullable(),
+  due_day: z.number().nullable(),
+});
+export type RentalContextRow = z.infer<typeof rentalContextRow>;

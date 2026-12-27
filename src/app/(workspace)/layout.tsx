@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { Suspense } from "react";
+import { PayableDueAlert } from "@/features/finance/payable-due-alert";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { requirePermission } from "@/features/auth/workspace";
 import "@/features/finance/finance.css";
@@ -18,6 +20,9 @@ export default async function WorkspaceLayout({
       role={membership.role}
     >
       {children}
+      <Suspense fallback={null}>
+        <PayableDueAlert />
+      </Suspense>
     </WorkspaceShell>
   );
 }

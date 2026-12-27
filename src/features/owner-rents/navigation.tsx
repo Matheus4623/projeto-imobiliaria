@@ -2,6 +2,7 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/features/finance/forms";
+import { RentMonthPicker } from "./rent-month-picker";
 
 export const rentsPath = "/financeiro/alugueis";
 
@@ -25,30 +26,23 @@ export function RentFilter({
       className="mb-4 flex flex-wrap items-end gap-3"
       aria-label="Filtrar aluguéis"
     >
-      <Field label="Competência">
-        <Input
-          name="mes"
-          type="month"
-          min="2000-01"
-          max="2099-12"
-          defaultValue={month}
-          required
-        />
-      </Field>
+      <RentMonthPicker key={month} month={month} />
       {search !== undefined && (
         <Field label="Pesquisar proprietário">
           <Input name="busca" defaultValue={search} maxLength={120} />
         </Field>
       )}
-      <button
-        type="submit"
-        className={buttonVariants({
-          variant: "outline",
-          className: "finance-filter-button",
-        })}
-      >
-        Filtrar
-      </button>
+      {search !== undefined && (
+        <button
+          type="submit"
+          className={buttonVariants({
+            variant: "outline",
+            className: "finance-filter-button",
+          })}
+        >
+          Filtrar
+        </button>
+      )}
     </form>
   );
 }
