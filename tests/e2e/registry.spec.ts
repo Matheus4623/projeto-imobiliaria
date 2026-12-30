@@ -606,7 +606,7 @@ test("cadastros simples vinculam o inquilino diretamente ao imóvel", async ({
   await page
     .getByLabel("Inquilino", { exact: true })
     .selectOption({ label: "Inquilina simplificada E2E" });
-  await page.getByLabel("Início do aluguel").fill("2027-01-01");
+  await page.getByLabel("Início do aluguel").fill("2025-12-01");
   await page.getByLabel("Dia de vencimento").fill("14");
   await page.getByRole("button", { name: "Salvar cadastro" }).click();
   await expect(
@@ -635,4 +635,50 @@ test("cadastros simples vinculam o inquilino diretamente ao imóvel", async ({
     .filter({ hasText: "Inquilina simplificada E2E" });
   await expect(row).toContainText("14/01/2027");
   await expect(row).toContainText("10%");
+  await page.goto("/cadastros/inquilinos/novo");
+  const newName = page.getByLabel("Nome ou razão social");
+  await newName.fill("Segundo inquilino E2E");
+  const propertySelect = page.getByLabel("Imóvel", { exact: true });
+  const property = propertySelect
+    .locator("option")
+    .filter({ hasText: "Rua Cadastro Simplificado E2E, 99" });
+  await propertySelect.selectOption(
+    (await property.getAttribute("value")) as string,
+  );
+  await page.getByLabel("Início do aluguel").fill("2025-12-01");
+  await page.getByLabel("Valor do aluguel (R$)").fill("875,00");
+  await page.getByLabel("Dia de vencimento").fill("21");
+  await page.getByRole("button", { name: "Salvar cadastro" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Segundo inquilino E2E" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Rua Cadastro Simplificado E2E, 99" }),
+  ).toBeVisible();
+  await page.goto(ownerUrl);
+  const sharedRow = page
+    .getByRole("row")
+    .filter({ hasText: "Rua Cadastro Simplificado E2E, 99" });
+  await expect(sharedRow).toContainText("Inquilina simplificada E2E");
+  await expect(sharedRow).toContainText("Segundo inquilino E2E");
+  await page.goto("/financeiro/alugueis?mes=2027-01");
+  await page
+    .getByRole("link", { name: "Proprietário simplificado E2E" })
+    .click();
+  const second = page
+    .getByRole("row")
+    .filter({ hasText: "Segundo inquilino E2E" });
+  await expect(second).toContainText("21/01/2027");
+  await expect(row).toContainText("14/01/2027");
+  await second.getByText("Pendente", { exact: true }).click();
+  const secondRent = second.locator('input[name="amount_cents"]');
+  await expect(secondRent).toHaveValue("875,00");
+  await second.getByRole("button", { name: "Confirmar recebimento" }).click();
+  await expect(second.getByText("Pago", { exact: true })).toBeVisible();
+  await expect(second).toContainText("875,00");
+  await expect(row.getByText("Pendente", { exact: true })).toBeVisible();
+  await row.getByText("Pendente", { exact: true }).click();
+  await expect(row.locator('input[name="amount_cents"]')).toHaveValue(
+    "1200,00",
+  );
 });

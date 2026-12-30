@@ -178,7 +178,18 @@ export function RegistryForm({
 
   return (
     <form className="finance-form" action={action} key={state.attempts ?? 0}>
-      {state.error && <p role="alert">{state.error}</p>}
+      {state.error && (
+        <p
+          role="alert"
+          className="text-sm text-destructive"
+          tabIndex={-1}
+          ref={(element) => {
+            element?.focus();
+          }}
+        >
+          {state.error}
+        </p>
+      )}
       <div className="finance-grid">
         <Field label={party ? "Nome ou razão social" : "Código interno"}>
           <Input
@@ -554,6 +565,9 @@ function RentalFields({
       </div>
       {show && (
         <p className="text-xs text-muted-foreground">
+          {kind === "tenant" &&
+            !existing &&
+            "O mesmo imóvel pode ter vários inquilinos. Informe o valor e o vencimento deste aluguel. "}
           O proprietário é definido pelo imóvel. Sem data final, o aluguel
           permanece vigente até que seja informado o encerramento.
         </p>

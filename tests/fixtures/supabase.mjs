@@ -146,6 +146,7 @@ const migrations = [
   "20261220003000_closing_refunds.sql",
   "20261220003100_combined_owner_payouts.sql",
   "20261220003200_workspace_users.sql",
+  "20261230014529_registry_rental_periods.sql",
 ];
 const prepareClosing = process.argv.includes("--preparar-fechamento");
 const dataDir = process.env.GSI_FIXTURE_DATA_DIR;

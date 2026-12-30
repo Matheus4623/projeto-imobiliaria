@@ -512,12 +512,12 @@ function RentalOverview({
               <thead>
                 <tr>
                   <th>Imóvel</th>
-                  <th>Inquilino atual</th>
+                  <th>Inquilinos atuais</th>
                 </tr>
               </thead>
               <tbody>
                 {propertyGroups.map((property) => {
-                  const occupied = current.find(
+                  const occupied = current.filter(
                     (row) => row.property_id === property.property_id,
                   );
                   return (
@@ -530,7 +530,26 @@ function RentalOverview({
                           {property.address || property.property}
                         </Link>
                       </td>
-                      <td>{occupied?.tenant ?? "Sem inquilino"}</td>
+                      <td>
+                        {occupied.length ? (
+                          <ul>
+                            {occupied.map((row) => (
+                              <li key={row.lease_id}>
+                                <Link
+                                  className="underline underline-offset-4"
+                                  href={
+                                    "/cadastros/inquilinos/" + row.tenant_id
+                                  }
+                                >
+                                  {row.tenant}
+                                </Link>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          "Sem inquilino"
+                        )}
+                      </td>
                     </tr>
                   );
                 })}

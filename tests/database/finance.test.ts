@@ -108,6 +108,7 @@ beforeAll(async () => {
     "20261220003000_closing_refunds.sql",
     "20261220003100_combined_owner_payouts.sql",
     "20261220003200_workspace_users.sql",
+    "20261230014529_registry_rental_periods.sql",
   ]) {
     await db.exec(await readFile(new URL(name, migrations), "utf8"));
   }
@@ -2631,7 +2632,7 @@ it("lança aluguel por proprietário, congela a taxa do imóvel e atribui cada d
     fee_bps: 1000,
     details: { address: "Rua Cadastro Simples", number: "12" },
   });
-  const saveSimpleTenant = (name: string) =>
+  const saveSimpleTenant = (name: string, rent?: string) =>
     rpc<string>(
       finance,
       "select public.registry_write_with_rental($1,'tenant',null,null,$2::jsonb) as result",
@@ -2642,7 +2643,8 @@ it("lança aluguel por proprietário, congela a taxa do imóvel e atribui cada d
           status: "active",
           rental: {
             other_id: simpleProperty,
-            starts_on: "2027-01-01",
+            rent_cents: rent,
+            starts_on: "2025-12-01",
             ends_on: "2099-12-31",
             due_day: "15",
           },
@@ -2665,21 +2667,70 @@ it("lança aluguel por proprietário, congela a taxa do imóvel e atribui cada d
       status: "active",
     },
   ]);
-  await expect(saveSimpleTenant("Duplicado no imóvel")).rejects.toMatchObject({
-    code: "22023",
-  });
-  expect(
-    (
-      await db.query(
-        "select id from public.registry_records where name='Duplicado no imóvel'",
-      )
-    ).rows,
-  ).toHaveLength(0);
-  expect(await lateRead("2027-01-01")).toMatchObject({
-    rows: expect.arrayContaining([
-      expect.objectContaining({ tenant: "Cadastro simples", rent: "150000" }),
+  const anotherTenant = await saveSimpleTenant("Segundo aluguel", "87000");
+  const readShared = () =>
+    rpc<{
+      rows: { tenant: string; lease_id: string; rent: string; paid: string }[];
+    }>(finance, "select public.owner_rent_detail($1,$2,$3,1,20) as result", [
+      org,
+      lateOwner,
+      "2025-12-01",
+    ]);
+  const beforePayment = await readShared();
+  expect(beforePayment.rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        tenant: "Cadastro simples",
+        rent: "150000",
+        paid: "0",
+      }),
+      expect.objectContaining({
+        tenant: "Segundo aluguel",
+        rent: "87000",
+        paid: "0",
+      }),
     ]),
-  });
+  );
+  const secondLease = beforePayment.rows.find(
+    (item) => item.tenant === "Segundo aluguel",
+  )!.lease_id;
+  await rpc(
+    finance,
+    "select public.owner_rent_receive_statement($1,$2,$3,$4,$5,$6::jsonb) as result",
+    [
+      org,
+      lateOwner,
+      secondLease,
+      "2025-12-01",
+      randomUUID(),
+      JSON.stringify({
+        amount_cents: "87000",
+        iptu_cents: "0",
+        interest_cents: "0",
+        condo_cents: "0",
+        occurred_on: "2025-12-20",
+        version: 0,
+      }),
+    ],
+  );
+  expect((await readShared()).rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ tenant: "Cadastro simples", paid: "0" }),
+      expect.objectContaining({ lease_id: secondLease, paid: "87000" }),
+    ]),
+  );
+  await expect(
+    write("lease", {
+      name: "Duplicado para o segundo inquilino",
+      status: "active",
+      tenant_id: anotherTenant,
+      property_id: simpleProperty,
+      starts_on: "2025-12-15",
+      ends_on: "2027-01-01",
+      rent_cents: "87000",
+      due_day: 15,
+    }),
+  ).rejects.toMatchObject({ code: "22023" });
 });
 
 it("confirma despesa fixa sem informar conta ou forma de pagamento e preserva idempotência", async () => {

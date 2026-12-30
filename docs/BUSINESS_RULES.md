@@ -56,7 +56,7 @@ Com aluguéis efetivados de R$ 50.000, receitas próprias avulsas de R$ 15.000, 
 
 ## Regras aplicadas aos cadastros e às previsões de aluguel
 
-- O contrato guarda o proprietário vinculado ao imóvel na criação. Para corrigir o imóvel ou o inquilino, a operação cadastral é encerrar ou cancelar o contrato e abrir um novo. Contratos ativos do mesmo imóvel têm vigências que não se sobrepõem.
+- O contrato guarda o proprietário vinculado ao imóvel na criação. Para corrigir o imóvel ou o inquilino, a operação cadastral é encerrar ou cancelar o contrato e abrir um novo. Um imóvel pode ter vários inquilinos no mesmo período, cada um com aluguel, vencimento e recebimentos próprios. A restrição de vigências sobrepostas vale apenas para o mesmo inquilino no mesmo imóvel.
 - Cada contrato ativo admite uma previsão manual de aluguel por competência dentro da vigência. O operador confirma valor, vencimento e categoria na criação. O financeiro usa a entrada existente para recebimentos parciais, confirmações e estornos.
 - A previsão vinculada mantém a competência da origem e registra a obrigação. A criação preserva o caixa. Atualizações cadastrais e encerramento do contrato preservam as previsões existentes e as movimentações vinculadas.
 - A taxa administrativa e a comissão padrão são condições cadastrais. Base de cálculo, arredondamentos, tratamento de descontos e geração de repasses seguem as decisões financeiras pendentes.
